@@ -136,7 +136,7 @@ class UR5ShelfRetrievalEnvCfg(ShelfRetrievalEnvCfg):
 
         self.scene.object = RigidObjectCfg(
             prim_path="{ENV_REGEX_NS}/Object",
-            init_state=RigidObjectCfg.InitialStateCfg(pos=[0.7502, 0.0, 0.220], rot=[1, 0, 0, 0]),
+            init_state=RigidObjectCfg.InitialStateCfg(pos=[0.7299, 0.0, 0.2025], rot=[1, 0, 0, 0]),
             spawn=sim_utils.UsdFileCfg(
                 usd_path=f"{FACTORY_ASSET_DIR}/factory_gear_medium.usd",
                 articulation_props=sim_utils.ArticulationRootPropertiesCfg(articulation_enabled=False),
@@ -150,7 +150,7 @@ class UR5ShelfRetrievalEnvCfg(ShelfRetrievalEnvCfg):
                     enable_gyroscopic_forces=True,
                 ),
                 mass_props=sim_utils.MassPropertiesCfg(mass=0.012),
-                collision_props=sim_utils.CollisionPropertiesCfg(contact_offset=0.02, rest_offset=0.005),
+                collision_props=sim_utils.CollisionPropertiesCfg(contact_offset=0.005, rest_offset=0.0),
             ),
         )
 
