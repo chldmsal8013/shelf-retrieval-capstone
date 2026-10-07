@@ -60,7 +60,7 @@ class ObjectTableSceneCfg(InteractiveSceneCfg):
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 1.20)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 0.61)),
     )
 
     shelf_left_wall = AssetBaseCfg(
@@ -173,7 +173,7 @@ class EventCfg:
         func=mdp.reset_root_state_uniform,
         mode="reset",
         params={
-            "pose_range": {"x": (0.0, 0.0), "y": (0.0, 0.0), "z": (0.0, 0.0), "yaw": (0.0, 0.0)},
+            "pose_range": {"x": (-0.01, 0.01), "y": (-0.02, 0.02), "z": (0.0, 0.0), "yaw": (-0.17, 0.17)},
             "velocity_range": {},
             "asset_cfg": SceneEntityCfg("object"),
         },
