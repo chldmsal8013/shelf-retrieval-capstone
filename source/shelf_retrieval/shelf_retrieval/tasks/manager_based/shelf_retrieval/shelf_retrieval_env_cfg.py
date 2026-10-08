@@ -173,7 +173,7 @@ class EventCfg:
         func=mdp.reset_root_state_uniform,
         mode="reset",
         params={
-            "pose_range": {"x": (-0.01, 0.01), "y": (-0.02, 0.02), "z": (0.0, 0.0), "yaw": (-0.17, 0.17)},
+            "pose_range": {"x": (-0.03, 0.03), "y": (-0.10, 0.10), "z": (0.0, 0.0), "yaw": (-0.26, 0.26)},
             "velocity_range": {},
             "asset_cfg": SceneEntityCfg("object"),
         },
