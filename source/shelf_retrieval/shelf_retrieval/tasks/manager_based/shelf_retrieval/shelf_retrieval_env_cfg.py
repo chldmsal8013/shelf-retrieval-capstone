@@ -99,6 +99,55 @@ class ObjectTableSceneCfg(InteractiveSceneCfg):
         init_state=AssetBaseCfg.InitialStateCfg(pos=(0.96, 0.0, 0.40)),
     )
 
+    # ===== Tier 2 (upper shelf): shares shelf_ceiling (z=0.61) as its floor =====
+    shelf2_ceiling = AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Shelf2Ceiling",
+        spawn=sim_utils.CuboidCfg(
+            size=(0.42, 0.59, 0.02),
+            collision_props=sim_utils.CollisionPropertiesCfg(),
+            rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
+            mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
+            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
+        ),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 1.02)),
+    )
+
+    shelf2_left_wall = AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Shelf2LeftWall",
+        spawn=sim_utils.CuboidCfg(
+            size=(0.42, 0.02, 0.40),
+            collision_props=sim_utils.CollisionPropertiesCfg(),
+            rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
+            mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
+            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
+        ),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.285, 0.81)),
+    )
+
+    shelf2_right_wall = AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Shelf2RightWall",
+        spawn=sim_utils.CuboidCfg(
+            size=(0.42, 0.02, 0.40),
+            collision_props=sim_utils.CollisionPropertiesCfg(),
+            rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
+            mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
+            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
+        ),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, -0.285, 0.81)),
+    )
+
+    shelf2_back_wall = AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Shelf2BackWall",
+        spawn=sim_utils.CuboidCfg(
+            size=(0.02, 0.59, 0.40),
+            collision_props=sim_utils.CollisionPropertiesCfg(),
+            rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
+            mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
+            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
+        ),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.96, 0.0, 0.81)),
+    )
+
     # plane
     plane = AssetBaseCfg(
         prim_path="/World/GroundPlane",
@@ -263,6 +312,10 @@ class ShelfRetrievalEnvCfg(ManagerBasedRLEnvCfg):
         # simulation settings
         self.sim.dt = 0.01  # 100Hz
         self.sim.render_interval = self.decimation
+
+        # fixed camera angle for consistent video recording
+        self.viewer.eye = (-0.90962, 1.15711, 1.13737)
+        self.viewer.lookat = (0.65, 0.0, 0.3)
 
         self.sim.physx.bounce_threshold_velocity = 0.2
         self.sim.physx.bounce_threshold_velocity = 0.01

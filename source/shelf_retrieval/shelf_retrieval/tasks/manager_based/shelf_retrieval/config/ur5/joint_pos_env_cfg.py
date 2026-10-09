@@ -226,3 +226,33 @@ class UR5ShelfRetrievalPregraspV2EnvCfg(UR5ShelfRetrievalPregraspEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         _apply_reward_v2(self)
+
+
+@configclass
+class UR5ShelfRetrievalPregraspGearBaseEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg):
+    """Pre-grasp reset + reward v2 + gear pre-inserted on GearBase axis (no pose randomization)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+
+        # enable GearBase at the axis-verified position
+        self.scene.gear_base = AssetBaseCfg(
+            prim_path="{ENV_REGEX_NS}/GearBase",
+            spawn=sim_utils.UsdFileCfg(
+                usd_path=f"{FACTORY_ASSET_DIR}/factory_gear_base.usd",
+                articulation_props=sim_utils.ArticulationRootPropertiesCfg(articulation_enabled=False),
+                rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
+                collision_props=sim_utils.CollisionPropertiesCfg(),
+            ),
+            init_state=AssetBaseCfg.InitialStateCfg(pos=(0.73, 0.0, 0.20), rot=(1.0, 0.0, 0.0, 0.0)),
+        )
+
+        # gear spawns pre-inserted on the medium axis (origin-centroid offset corrected)
+        self.scene.object.init_state = RigidObjectCfg.InitialStateCfg(
+            pos=[0.7299, 0.0, 0.2025], rot=[1, 0, 0, 0]
+        )
+
+        # no pose randomization: a gear seated on an axle is physically fixed in a real shelf
+        self.events.reset_object_position.params["pose_range"] = {
+            "x": (0.0, 0.0), "y": (0.0, 0.0), "z": (0.0, 0.0), "yaw": (0.0, 0.0)
+        }
