@@ -42,7 +42,7 @@ class ObjectTableSceneCfg(InteractiveSceneCfg):
     shelf_floor = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfFloor",
         spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.59, 0.02),
+            size=(0.42, 0.83, 0.02),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
@@ -54,98 +54,75 @@ class ObjectTableSceneCfg(InteractiveSceneCfg):
     shelf_ceiling = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfCeiling",
         spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.59, 0.02),
+            size=(0.42, 0.83, 0.02),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 0.61)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 0.86)),
     )
 
     shelf_left_wall = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfLeftWall",
         spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.02, 0.40),
+            size=(0.42, 0.02, 1.32),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.285, 0.40)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.415, 0.86)),
     )
 
     shelf_right_wall = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfRightWall",
         spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.02, 0.40),
+            size=(0.42, 0.02, 1.32),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, -0.285, 0.40)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, -0.415, 0.86)),
     )
 
     shelf_back_wall = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfBackWall",
         spawn=sim_utils.CuboidCfg(
-            size=(0.02, 0.59, 0.40),
+            size=(0.02, 0.83, 0.65),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.96, 0.0, 0.40)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.96, 0.0, 0.525)),
     )
 
     # ===== Tier 2 (upper shelf): shares shelf_ceiling (z=0.61) as its floor =====
     shelf2_ceiling = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/Shelf2Ceiling",
         spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.59, 0.02),
+            size=(0.42, 0.83, 0.02),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 1.02)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 1.53)),
     )
 
-    shelf2_left_wall = AssetBaseCfg(
-        prim_path="{ENV_REGEX_NS}/Shelf2LeftWall",
-        spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.02, 0.40),
-            collision_props=sim_utils.CollisionPropertiesCfg(),
-            rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
-            mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
-            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
-        ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.285, 0.81)),
-    )
-
-    shelf2_right_wall = AssetBaseCfg(
-        prim_path="{ENV_REGEX_NS}/Shelf2RightWall",
-        spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.02, 0.40),
-            collision_props=sim_utils.CollisionPropertiesCfg(),
-            rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
-            mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
-            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
-        ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, -0.285, 0.81)),
-    )
 
     shelf2_back_wall = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/Shelf2BackWall",
         spawn=sim_utils.CuboidCfg(
-            size=(0.02, 0.59, 0.40),
+            size=(0.02, 0.83, 0.65),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.96, 0.0, 0.81)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.96, 0.0, 1.195)),
     )
 
     # plane
