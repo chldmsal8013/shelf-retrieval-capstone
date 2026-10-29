@@ -1,0 +1,24 @@
+============================================================
+EVAL episodes: 200
+EVAL lifted above 0.245 (what the reward sees) : 194 (97.0%)
+EVAL lifted AND held between fingers              : 190 (95.0%)
+EVAL held for >= 10 consecutive steps          : 124 (62.0%)
+EVAL lifted but NOT held (knocked / thrown up)    : 4
+EVAL mean max gear z per episode                  : 0.3720
+------------------------------------------------------------
+CAND definition      momentary  sustained  gap(pp)   (lifted & def; sustained = >= 10 steps)
+CAND base(eval)          95.0%      62.0%     33.0
+CAND R0(reward)          94.0%       4.5%     89.5
+CAND A(d=0.02)           68.5%       1.0%     67.5
+CAND A(d=0.05)           41.5%       1.0%     40.5
+CAND A(d=0.1)            16.0%       0.0%     16.0
+CAND B                   24.0%       0.0%     24.0
+CAND A(d=0.05)+B         11.0%       0.0%     11.0
+------------------------------------------------------------
+DIST hold  n=  3538  err(tgt-pos) p5/50/95=-0.080/0.002/0.083  vrel[m/s] p5/50/95=0.116/0.548/1.556  wrel[rad/s] p5/50/95=3.550/20.651/96.462  |fvel| p5/50/95=0.055/1.098/9.324
+DIST trans n=  4696  err(tgt-pos) p5/50/95=-0.076/0.003/0.090  vrel[m/s] p5/50/95=0.149/0.611/1.666  wrel[rad/s] p5/50/95=4.330/23.237/89.177  |fvel| p5/50/95=0.052/1.002/9.324
+DIST free  n=  1083  err(tgt-pos) p5/50/95=-0.009/0.001/0.012  vrel[m/s] p5/50/95=0.345/1.050/2.385  wrel[rad/s] p5/50/95=3.632/19.437/59.458  |fvel| p5/50/95=0.040/0.367/1.425
+  hold  = steps in a lifted base-grasp streak that lasted >= SUSTAIN steps
+  trans = steps in a lifted base-grasp streak that ended before SUSTAIN steps
+  free  = finger mid-range & slow, gear > 0.15 m away (no object in hand)
+============================================================

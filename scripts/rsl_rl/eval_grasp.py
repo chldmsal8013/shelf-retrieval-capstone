@@ -52,66 +52,134 @@ app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
 
 # ---------------- injected by make_eval.py ----------------
+# 2026-10-29 (reward v2.1): the "held" checks call the task's own reward functions
+# (mdp.rewards._gear_grasped / _gear_grasp_now), so eval and reward always judge a grasp the same way.
+# The hook runs right after env.step; the reward manager already evaluated _gear_grasped this step, so
+# the call returns that same cached mask. Envs that just reset are skipped (`live`).
 import os as _os
 
-_EVAL = {"prev_len": None, "any": None, "held": None, "maxz": None, "fid": None,
-         "done": 0, "n_any": 0, "n_held": 0, "n_sus": 0, "sum_maxz": 0.0, "sus": None, "streak": None}
 _TARGET_EPISODES = int(_os.environ.get("EVAL_EPISODES", "100"))
-_LIFT_Z, _FINGER_LO, _FINGER_HI, _NEAR = 0.245, 0.30, 0.70, 0.07
+_LIFT_Z = 0.245  # = lifting_object minimal_height in _apply_reward_v2
 _SUSTAIN = int(_os.environ.get("EVAL_SUSTAIN", "10"))
+_SHORT_LIFT = 10  # a lift run shorter than this counts as a knock/bounce
+_OUT = _os.environ.get("EVAL_OUT", "")
+_DUMP = _os.environ.get("EVAL_DUMP", "")
+_DUMP_COLS = ["gz", "fj", "fvel", "err", "dist", "vrel", "wrel", "obj_v", "obj_w", "ee_v", "reset", "ep_len",
+              "innerL", "innerR", "innerL_tgt", "innerR_tgt", "relx", "rely", "relz"]
+_EE_OFFSET = (0.0, 0.0, 0.13)  # ee_frame offset in wrist_3_link
+_ST = {"init": False}
+# per-episode flags: name -> (description)
+_FLAGS = {
+    "lifted": f"gear lifted above {_LIFT_Z}",
+    "now": "lifted & grasp condition true for one step (v2.1 single step, no streak)",
+    "rew": "lifting reward fired (v2.1: lifted grasp held for a streak) = what the reward pays",
+    "sus": f"lifting reward fired for >= {_SUSTAIN} consecutive steps",
+    "v2": "OLD v2 lifting check fired (|fvel|<2, dist<0.07, single step) - for comparison",
+    "v2sus": f"OLD v2 lifting check fired for >= {_SUSTAIN} consecutive steps",
+}
 
 
 def _eval_hook(env):
     import torch
+    from isaaclab.managers import SceneEntityCfg
+    from isaaclab.utils.math import quat_apply, quat_apply_inverse
+    from shelf_retrieval.tasks.manager_based.shelf_retrieval.mdp.rewards import _gear_grasp_now, _gear_grasped
 
     e = getattr(env, "unwrapped", env)
-    st = _EVAL
     robot, obj, ee = e.scene["robot"], e.scene["object"], e.scene["ee_frame"]
-    if st["fid"] is None:
-        st["fid"] = robot.find_joints(["finger_joint"])[0][0]
-        n, dev = e.num_envs, e.device
-        st["any"] = torch.zeros(n, dtype=torch.bool, device=dev)
-        st["held"] = torch.zeros(n, dtype=torch.bool, device=dev)
-        st["maxz"] = torch.zeros(n, device=dev)
-        st["sus"] = torch.zeros(n, dtype=torch.bool, device=dev)
-        st["streak"] = torch.zeros(n, dtype=torch.long, device=dev)
-        st["prev_len"] = e.episode_length_buf.clone()
+    n, dev = e.num_envs, e.device
+    if not _ST["init"]:
+        _ST.update(init=True, fid=robot.find_joints(["finger_joint"])[0][0],
+                   bid=robot.find_bodies("wrist_3_link")[0][0],
+                   inner=robot.find_joints(["left_inner_finger_joint", "right_inner_finger_joint"])[0],
+                   cfgs=(SceneEntityCfg("robot", joint_names=["finger_joint"]), SceneEntityCfg("object"),
+                         SceneEntityCfg("ee_frame")),
+                   flags={k: torch.zeros(n, dtype=torch.bool, device=dev) for k in _FLAGS},
+                   counts={k: 0 for k in _FLAGS},
+                   run_sus=torch.zeros(n, dtype=torch.long, device=dev),
+                   run_v2=torch.zeros(n, dtype=torch.long, device=dev),
+                   lift_run=torch.zeros(n, dtype=torch.long, device=dev),
+                   paid_in_run=torch.zeros(n, device=dev),
+                   paid_short=0.0, paid_total=0.0,
+                   done=0, sum_maxz=0.0, maxz=torch.zeros(n, device=dev),
+                   prev_len=e.episode_length_buf.clone(), rows=[])
+        for c in _ST["cfgs"]:
+            c.resolve(e.scene)
         return
+    st, fl = _ST, _ST["flags"]
     cur = e.episode_length_buf
     reset = cur < st["prev_len"]
     st["prev_len"] = cur.clone()
-    if reset.any():
-        st["n_any"] += int(st["any"][reset].sum())
-        st["n_held"] += int(st["held"][reset].sum())
-        st["n_sus"] += int(st["sus"][reset].sum())
-        st["sum_maxz"] += float(st["maxz"][reset].sum())
-        st["done"] += int(reset.sum())
-        st["any"][reset] = False
-        st["held"][reset] = False
-        st["sus"][reset] = False
-        st["streak"][reset] = 0
-        st["maxz"][reset] = 0.0
     live = ~reset
     gz = obj.data.root_pos_w[:, 2]
-    fj = robot.data.joint_pos[:, st["fid"]]
-    dist = torch.norm(obj.data.root_pos_w - ee.data.target_pos_w[:, 0], dim=1)
     lifted = gz > _LIFT_Z
-    held = lifted & (fj > _FINGER_LO) & (fj < _FINGER_HI) & (dist < _NEAR)
-    st["any"] |= lifted & live
-    st["held"] |= held & live
-    st["streak"] = torch.where(held & live, st["streak"] + 1, torch.zeros_like(st["streak"]))
-    st["sus"] |= (st["streak"] >= _SUSTAIN) & live
+
+    # close lift runs that ended (gear came down, or episode reset) -> classify their paid reward
+    ended = (st["lift_run"] > 0) & (~lifted | reset)
+    short = ended & (st["lift_run"] < _SHORT_LIFT)
+    st["paid_short"] += float(st["paid_in_run"][short].sum())
+    st["paid_in_run"][ended] = 0.0
+    st["lift_run"][ended] = 0
+
+    if reset.any():
+        for k in _FLAGS:
+            st["counts"][k] += int(fl[k][reset].sum())
+            fl[k][reset] = False
+        st["sum_maxz"] += float(st["maxz"][reset].sum())
+        st["done"] += int(reset.sum())
+        st["maxz"][reset] = 0.0
+        st["run_sus"][reset] = 0
+        st["run_v2"][reset] = 0
+
+    fcfg, ocfg, ecfg = st["cfgs"]
+    now = _gear_grasp_now(e, fcfg, ocfg, ecfg) & lifted
+    rew = _gear_grasped(e, fcfg, ocfg, ecfg, minimal_height=_LIFT_Z)  # same cached mask the reward used
+    fj = robot.data.joint_pos[:, st["fid"]]
+    fvel = robot.data.joint_vel[:, st["fid"]]
+    dist = torch.norm(obj.data.root_pos_w - ee.data.target_pos_w[:, 0], dim=1)
+    v2 = lifted & (fj > 0.30) & (fj < 0.70) & (fvel.abs() < 2.0) & (dist < 0.07)
+
+    st["run_sus"] = torch.where(rew & live, st["run_sus"] + 1, torch.zeros_like(st["run_sus"]))
+    st["run_v2"] = torch.where(v2 & live, st["run_v2"] + 1, torch.zeros_like(st["run_v2"]))
+    for k, m in (("lifted", lifted), ("now", now), ("rew", rew), ("v2", v2),
+                 ("sus", st["run_sus"] >= _SUSTAIN), ("v2sus", st["run_v2"] >= _SUSTAIN)):
+        fl[k] |= m & live
     st["maxz"] = torch.where(live, torch.maximum(st["maxz"], gz), st["maxz"])
+    st["lift_run"] += (lifted & live).long()
+    paid = (rew & live).float()
+    st["paid_in_run"] += paid
+    st["paid_total"] += float(paid.sum())
+
+    if _DUMP:
+        bid, ij = st["bid"], st["inner"]
+        w_b = robot.data.body_ang_vel_w[:, bid]
+        r = quat_apply(robot.data.body_quat_w[:, bid], torch.tensor(_EE_OFFSET, device=dev).expand(n, 3))
+        v_ee = robot.data.body_lin_vel_w[:, bid] + torch.cross(w_b, r, dim=1)
+        rel = quat_apply_inverse(robot.data.body_quat_w[:, bid], obj.data.root_pos_w - ee.data.target_pos_w[:, 0])
+        st["rows"].append(torch.cat([
+            torch.stack([gz, fj, fvel, robot.data.joint_pos_target[:, st["fid"]] - fj, dist,
+                         torch.norm(obj.data.root_lin_vel_w - v_ee, dim=1),
+                         torch.norm(obj.data.root_ang_vel_w - w_b, dim=1),
+                         torch.norm(obj.data.root_lin_vel_w, dim=1), torch.norm(obj.data.root_ang_vel_w, dim=1),
+                         torch.norm(v_ee, dim=1), reset.float(), cur.float()], 1),
+            robot.data.joint_pos[:, ij], robot.data.joint_pos_target[:, ij], rel], 1).cpu())
+
     if st["done"] >= _TARGET_EPISODES:
-        n = st["done"]
-        print("=" * 60, flush=True)
-        print(f"EVAL episodes: {n}", flush=True)
-        print(f"EVAL lifted above {_LIFT_Z} (what the reward sees) : {st['n_any']} ({100 * st['n_any'] / n:.1f}%)", flush=True)
-        print(f"EVAL lifted AND held between fingers              : {st['n_held']} ({100 * st['n_held'] / n:.1f}%)", flush=True)
-        print(f"EVAL held for >= {_SUSTAIN} consecutive steps          : {st['n_sus']} ({100 * st['n_sus'] / n:.1f}%)", flush=True)
-        print(f"EVAL lifted but NOT held (knocked / thrown up)    : {st['n_any'] - st['n_held']}", flush=True)
-        print(f"EVAL mean max gear z per episode                  : {st['sum_maxz'] / n:.4f}", flush=True)
-        print("=" * 60, flush=True)
+        N = st["done"]
+        L = ["=" * 72, f"EVAL episodes: {N}   (grasp check = reward v2.1, from mdp.rewards)"]
+        for k, desc in _FLAGS.items():
+            L.append(f"EVAL {100 * st['counts'][k] / N:5.1f}%  ({st['counts'][k]:4d})  {desc}")
+        share = 100 * st["paid_short"] / max(st["paid_total"], 1e-9)
+        L.append(f"EVAL lifting-reward steps per episode               : {st['paid_total'] / N:.1f}")
+        L.append(f"EVAL share of lifting reward paid on short lifts (<{_SHORT_LIFT} steps airborne): {share:.1f}%")
+        L.append(f"EVAL mean max gear z per episode                    : {st['sum_maxz'] / N:.4f}")
+        L.append("=" * 72)
+        txt = "\n".join(L)
+        print(txt, flush=True)
+        if _OUT:
+            open(_OUT, "w").write(txt + "\n")
+        if _DUMP:
+            torch.save({"cols": _DUMP_COLS, "data": torch.stack(st["rows"]), "step_dt": e.step_dt}, _DUMP)
         _os._exit(0)
 # ------------------------------------------------------------
 

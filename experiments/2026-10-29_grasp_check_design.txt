@@ -1,0 +1,246 @@
+================================================================================
+실험 기록: reward v2 _gear_grasped 판정 개선을 위한 후보 비교
+날짜: 2026-10-29
+체크포인트: logs/rsl_rl/shelf_retrieval_ur5/2026-10-29_14-48-04/model_999.pt
+task: Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0
+================================================================================
+
+[0] 배경 / 질문
+--------------------------------------------------------------------------------
+- 기존 측정: "순간적으로 쥔 것처럼 보이는 비율" 95% vs "10스텝 이상 연속으로 쥔 비율" 69%,
+  차이 26%p.
+- 가설: 손가락으로 gear를 쳐서 튕긴 순간에 finger_joint 각도(0.30~0.70)와
+  gear-EE 거리(<0.07m)가 우연히 동시에 맞으면서 _gear_grasped를 통과함.
+- 목표: 순간 통과가 아니라 실제로 안정적으로 쥔 상태에만 보상이 나가도록 판정을 개선.
+- 검토 후보:
+    1  손가락 속도가 거의 0일 때만 인정 (현재 코드에 |fvel|<2.0으로 이미 들어가 있음)
+    2  N스텝 연속 조건 (시간 버퍼)            -> 아래에서 "C"
+    3  gear 선속도/각속도 임계값              -> 아래에서 상대속도 버전 "B"로 개선
+    4  추가 제안: finger_joint 추적 오차로
+       "손가락이 물체에 막혀 있음" 판정         -> "A"
+
+[1] 코드 검토에서 확인한 사실 (실험 전)
+--------------------------------------------------------------------------------
+- rewards.py:285  _gear_grasped = finger 0.30~0.70 & |fvel|<2.0 & dist<0.07
+  -> 1번(손가락 속도)은 이미 적용돼 있음.
+- 그리퍼 action은 JointPositionActionCfg(scale 0.4, offset 0.4) = 연속 위치 목표 0~0.8.
+  정책이 목표를 0.5로 주면 gear 없이도 손가락이 0.5에서 멈춤
+  -> 속도 0이라는 조건으로는 "막혀서 멈춤"과 "명령대로 멈춤"을 구분할 수 없음.
+- _gear_grasped는 한 스텝에 3번 호출됨 (object_grasped, object_lifted_and_grasped,
+  object_grasp_lift_progress). 이 함수 안에 카운터를 두면 스텝당 3씩 증가하는 버그가 생김.
+- eval_grasp.py의 "held" 판정에는 손가락 속도 조건이 없음 -> reward(R0)와 기준이 다름.
+- dist는 gear root_pos_w(메쉬 원점) 기준. 이전 측정(커밋 12ec64b)에서 메쉬 원점이
+  bbox 중심에서 x +2.03cm, z +1.75cm 떨어져 있음.
+- 그리퍼 PD 게인: finger_joint stiffness 17, damping 0.2 (감쇠가 매우 작음).
+
+[2] 실험 1: eval_grasp.py에 후보 판정 열 추가
+--------------------------------------------------------------------------------
+수정 파일: scripts/rsl_rl/eval_grasp.py (hook 부분만, 기존 출력은 그대로 유지)
+추가한 판정 (모두 "gear 높이 > 0.245"와 함께 평가):
+  base(eval) : finger 0.30~0.70 & dist<0.07                 (기존 eval 기준)
+  R0(reward) : base & |fvel|<2.0                            (현재 reward 기준)
+  A(d)       : R0 & (joint_pos_target - joint_pos > d), d = 0.02/0.05/0.10
+  B          : R0 & |v_gear - v_EE| < 0.15 m/s & |w_gear - w_wrist| < 3 rad/s
+               (v_EE = wrist_3_link 속도 + w x r, r = 0.13m 오프셋)
+  A(0.05)+B
+추가 환경변수: EVAL_OUT (결과 txt 저장), EVAL_DUMP (스텝별 시계열 .pt 저장)
+
+명령:
+  EVAL_EPISODES=200 EVAL_OUT=experiments/eval_cand_model999.txt \
+  python scripts/rsl_rl/eval_grasp.py --task Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0 \
+    --num_envs 64 --headless --checkpoint logs/rsl_rl/shelf_retrieval_ur5/2026-10-29_14-48-04/model_999.pt
+  (같은 명령에 EVAL_DUMP=experiments/eval_dump_model999.pt를 붙여 두 번째 실행.
+   두 번 모두 결과가 완전히 같았음 -> 시드 고정으로 재현 가능)
+  ※ 학습(2026-10-29_17-33-04, 256 env)과 동시에 실행함.
+
+결과 (200 에피소드):
+  lifted above 0.245            : 97.0%
+  lifted AND held (base)        : 95.0%
+  held >= 10 consecutive (base) : 62.0%   (기존 측정 69%와 다름: 측정 조건/에피소드 수 차이로 추정)
+
+  definition      momentary  sustained  gap(pp)
+  base(eval)          95.0%      62.0%     33.0
+  R0(reward)          94.0%       4.5%     89.5
+  A(d=0.02)           68.5%       1.0%     67.5
+  A(d=0.05)           41.5%       1.0%     40.5
+  A(d=0.1)            16.0%       0.0%     16.0
+  B                   24.0%       0.0%     24.0
+  A(d=0.05)+B         11.0%       0.0%     11.0
+
+  스텝별 분포 (p5/p50/p95)
+   hold  (10스텝 이상 이어진 구간): err -0.080/0.002/0.083  vrel 0.116/0.548/1.556  wrel 3.6/20.7/96.5  |fvel| 0.055/1.098/9.324
+   trans (10스텝 전에 끊긴 구간) : err -0.076/0.003/0.090  vrel 0.149/0.611/1.666  wrel 4.3/23.2/89.2  |fvel| 0.052/1.002/9.324
+   free  (gear가 0.15m 이상 떨어짐): err -0.009/0.001/0.012  vrel 0.345/1.050/2.385  |fvel| 0.040/0.367/1.425
+
+해석:
+  - 현재 reward(R0)는 10스텝 연속 통과가 4.5%뿐. 실제로 쥐고 있는 구간에서도
+    손가락 속도 중앙값이 1.1 rad/s, 상위 5%가 9.3 rad/s라서 |fvel|<2 조건이 수시로 끊김.
+  - A(finger_joint 추적 오차)는 신호가 없음: 쥐고 있을 때도 오차 중앙값이 약 0.
+  - B(상대속도)는 실제로 쥔 상태까지 걸러냄: hold 구간의 상대속도 중앙값이 0.55 m/s, 20 rad/s.
+  - free 구간에서도 손가락이 0.3~0.7에서 멈춰 있음 (n=1083 스텝)
+    -> [1]에서 짚은 "명령대로 멈춤" 문제가 실제로 발생하고 있음.
+
+[3] 실험 2: 오프라인 분석 (experiments/eval_dump_model999.pt, 799 스텝 x 64 env)
+--------------------------------------------------------------------------------
+스크립트: experiments/analysis/an1~an4 (python <파일>로 바로 재실행 가능, 시뮬레이터 불필요)
+
+(a) 속도 데이터 신뢰성 확인 (an1)
+  - 정지 상태(에피소드 초반, gear가 바닥에 있고 EE와 멀리 떨어짐): gear 속도와 각속도 모두 0.000
+  - gear 위치를 wrist 좌표계로 변환한 뒤 위치 변화로 계산한 상대속도(중앙값 0.62)와
+    속도 센서 기반 vrel(0.56)이 일치함
+  -> 속도값은 정확함. 큰 상대속도는 실제 현상.
+  - inner_finger 관절은 finger_joint와 정확히 같이 움직임 (iL = -fj, iR = fj)
+    -> 추적 오차를 inner finger로 바꿔도 접촉 신호가 없음.
+  - 예시 (env 1, t=610~638): gear 높이가 0.31m로 25스텝 이상 유지됨 (실제로 들고 있음).
+    그런데 EE 속도 0.2~0.7 m/s, 손가락 속도 ±10 rad/s, gear 각속도 최대 35 rad/s,
+    dist 0.053~0.074 (0.07 경계를 오감)
+    -> 정책이 손 전체를 고주파로 떨고 있음. 속도 기반 판정이 실제로 쥔 상태를 걸러내는 원인.
+
+(b) 33%p 차이 분해 (an2): "순간 통과는 했지만 10스텝 연속은 못 함" 66 에피소드 분류
+  31 (15.5%p)  실제로 들고 있음. dist 기준을 0.10으로 완화하면 sustained가 됨 (경계 깜빡임)
+  25 (12.5%p)  gear가 10스텝 미만만 공중에 있음 (튕김 / 바로 떨어뜨림)
+   7 ( 3.5%p)  gear는 10스텝 이상 높이 있지만 EE와 멀리 떨어짐 (던짐)
+   3 ( 1.5%p)  EE 근처에서 들고 있지만 손가락이 0.3~0.7 범위 밖
+  참고: dist 기준별 sustained 비율 0.07: 62.0% / 0.08: 71.5% / 0.10: 77.5% / 0.12: 80.5%
+        gear가 50스텝 이상 연속으로 들린 비율 41.0%, 에피소드 끝까지 들고 있던 비율 29.0%
+  -> 가설(튕김)은 차이의 일부(약 12.5%p)만 설명함. 비슷한 크기가 거리 기준 문제.
+
+(c) 한 스텝만으로 튕김과 실제로 쥔 상태를 구분할 수 있는가 (an3)
+  튕김 에피소드의 판정 통과 스텝(n=371) vs 30스텝 이상 이어진 실제 hold 스텝(n=1286)
+  feature     AUC (0.5 = 구분 불가)
+  vrel        0.54     wrel   0.54     obj_v 0.53    obj_w 0.54
+  |fvel|      0.45     fj     0.39     |gz 변화율| 0.61
+  dist        0.28 (튕김 쪽이 오히려 EE에 더 가까움)
+  rely 0.71   relz 0.77 (wrist 좌표계에서 gear 위치; 가장 나은 신호지만 단독 판정에는 부족)
+  -> 한 스텝만 보는 판정(1번, 3번, A, B)으로는 이 정책의 튕김을 걸러낼 수 없음.
+     시간 조건(C)이 필요함.
+
+(d) 보상 총량 시뮬레이션 (an4): lifting 항목 보상이 어디에 나가는지
+  short-lift share = 보상 중 gear가 10스텝 미만만 들린 구간(튕김)에 나간 비율 (낮을수록 좋음)
+  long-hold paid   = 30스텝 이상 들린 구간의 스텝 중 보상을 받은 비율 (높을수록 좋음)
+
+  definition                               reward/ep  short-lift share  long-hold paid
+  R0 현재 reward (|fvel|<2, d<.07)             24.7         34.5%            21.0%
+  base (fvel 없음, d<.07)                      38.2         30.4%            35.0%
+  base d<.10                                   51.2         24.4%            58.0%
+  C streak>=3,  d<.10, hard reset              37.1         15.0%            47.0%
+  C streak>=5,  d<.10, hard reset              28.5          8.2%            39.3%
+  C streak>=10, d<.10, hard reset              16.5          0.0%*           26.3%
+  C streak>=5,  d<.10, leaky(-2)               34.5         10.7%            47.7%
+  C streak>=10, d<.10, leaky(-2)               24.3          3.7%            38.9%
+  C ramp min(streak/5,1), d<.10                38.4         16.9%            47.8%
+  * "10스텝 미만 들림"이라는 정의 때문에 streak>=10은 구조적으로 0%가 됨 (지표 편향)
+  leaky(-2) = 조건이 깨지면 카운터를 0으로 리셋하지 않고 2만 감소 (경계 깜빡임에 강함)
+
+  -> 현재 reward(R0)는 두 지표 모두 나쁨: lifting 보상의 34.5%가 튕김에 나가고,
+     실제로 쥔 스텝의 21%에만 보상이 나감.
+  -> "streak>=10, d<.10, leaky(-2)"는 R0보다 두 지표가 모두 좋음 (3.7% / 38.9%).
+     "streak>=5, hard reset"(8.2% / 39.3%)도 비슷한 수준.
+
+[4] 결론
+--------------------------------------------------------------------------------
+1. 1번(손가락 속도)은 효과가 없음. 연속 위치 제어라서 명령대로 멈추는 것과 구분이 안 되고,
+   손가락이 떨어서 실제로 쥔 상태까지 끊김. 현재의 |fvel|<2 조건은 빼는 것이 나음.
+2. 3번 / B(gear 속도, 상대속도)와 A(추적 오차)도 이 정책에서는 구분력이 없음 (AUC 약 0.5).
+3. 2번(C, 시간 조건)만 효과가 있음. 추천: dist<0.10 + leaky streak(>=10, 실패 시 -2).
+4. 별도 문제 두 가지:
+   - dist 0.07 기준이 메쉬 원점 오프셋 때문에 경계에서 깜빡임 -> 0.10으로 완화하거나
+     gear 중심 기준으로 계산
+   - 손 전체의 떨림: 그리퍼 damping 0.2, action_rate/joint_vel 페널티는 curriculum으로
+     -1e-4에서 -0.1로 증가. 떨림이 줄면 1번/B 같은 판정도 다시 쓸모가 생길 수 있음.
+
+[5] 한계 / 주의
+--------------------------------------------------------------------------------
+- 모든 분석은 R0로 학습된 정책 하나(model_999)에서 얻은 것. 새 판정으로 재학습하면
+  정책 행동이 달라지므로(예: N스텝 동안 저글링하는 새 허점), 재학습 후 같은 eval을 반복해야 함.
+- "튕김"의 정의(gear가 공중에 있던 시간 < 10스텝)는 근사치. 바로 떨어뜨린 경우도 포함됨.
+- 기존에 측정한 69%와 이번 62%의 차이는 원인을 확인하지 못함 (이전 측정 조건 기록 없음).
+- C 구현 시 필수: (1) 스텝당 한 번만 카운트 (env.common_step_counter로 캐시)
+  (2) episode_length_buf로 명시적 리셋 (3) 정책 관측에 streak/N 추가 권장 (비마르코프성 완화)
+
+[6] 생성/수정한 파일
+--------------------------------------------------------------------------------
+수정: scripts/rsl_rl/eval_grasp.py (후보 판정 열, EVAL_OUT, EVAL_DUMP 추가; 기존 출력 유지)
+생성: experiments/eval_cand_model999.txt, eval_cand_model999_run2.txt (eval 결과)
+      experiments/eval_dump_model999.pt (스텝별 시계열, 3.9MB)
+      experiments/analysis/an1~an4 *.py (오프라인 분석 스크립트)
+      experiments/2026-10-29_grasp_check_design.txt (이 문서)
+reward 코드(rewards.py)는 수정하지 않음. 커밋하지 않음.
+
+================================================================================
+[7] 후속: reward v2.1 구현 및 검증 (2026-10-29, 같은 날)
+================================================================================
+결정: 손가락 속도 조건 제거 + 거리 0.10 + leaky 10스텝 연속 조건 (사용자 선택)
+
+(a) 구현 중 추가 시뮬레이션 (experiments/analysis/an5_v21_cap_sim.py)
+  [3](d)의 "leaky streak>=10" 결과(3.7%)는 lifted 조건까지 포함해서 연속을 센 경우였음.
+  실제 구현처럼 grasp 조건만으로 연속을 세고 lifting = mask & lifted로 하면:
+    variant                                   lift rew/ep  short-lift share  long-hold paid
+    v2 (old)                                         24.7             34.5%           21.0%
+    v2.1, 바닥 grasp 연속을 lifting에도 사용 (cap 없음)  50.0             24.9%           55.8%
+    v2.1, 같음, cap=20                               46.5             26.6%           48.7%
+  -> 바닥에서 10스텝 쥔 뒤 gear가 잠깐 튀어 오르면 바로 통과함. 튕김 비율이 25% 수준으로 남음.
+  lifting 항목에 별도 연속 조건(grasp & lifted)을 쓴 경우:
+    lift-streak cap=None                             24.3              3.7%           38.9%
+    lift-streak cap=10                               20.6              1.4%           33.2%
+    lift-streak cap=20                               23.2              3.3%           37.0%   <- 채택
+    lift-streak cap=30                               23.9              3.7%           38.2%
+  상한(cap)을 두는 이유: 상한이 없으면 오래 쥐었다 떨어뜨린 뒤 카운터가 크게 남아 있어서,
+  나중에 튕긴 한 스텝에 바로 보상이 나갈 수 있음. 상한 20이면 10스텝을 넘긴 뒤
+  실패 스텝을 최대 약 5스텝까지만 견딤.
+
+(b) 최종 구현 (mdp/rewards.py)
+  _gear_grasp_now   : 한 스텝 조건 = finger 0.30~0.70 & dist<0.10 (속도 조건 없음)
+  _persistent       : key별 leaky 연속 카운터. 성공 시 +1, 실패 시 -2, 범위 0~20.
+                      반환값 = 현재 조건 & 카운터>=10
+                      env.common_step_counter로 캐시 (한 스텝에 여러 번 호출돼도 한 번만 증가)
+                      episode_length_buf<=1이면 리셋 (Isaac Lab은 step 안에서
+                      카운터 증가 -> 종료 판정 -> reward -> 리셋 순서라서 새 에피소드 첫 reward 시점의 값이 1.
+                      IsaacLab/source/isaaclab/isaaclab/envs/manager_based_rl_env.py에서 확인)
+  _gear_grasped(..., minimal_height=None)
+      None 이면 key "grasp"           -> object_grasped (grasp_hold), object_grasp_lift_progress
+      값이 있으면 key "grasp_lifted_*" -> object_lifted_and_grasped (lifting_object)
+  상수: GRASP_STREAK_STEPS=10, GRASP_STREAK_LEAK=2, GRASP_STREAK_CAP=20
+  reward cfg(_apply_reward_v2)는 변경 없음 (가중치/파라미터 동일, 이름 유지)
+
+(c) eval_grasp.py 동기화
+  판정 로직을 복사하지 않고 mdp.rewards의 _gear_grasped / _gear_grasp_now를 직접 호출.
+  hook은 env.step 직후에 실행되므로 reward가 이번 스텝에 계산한 캐시 mask를 그대로 받음.
+  리셋된 env는 제외(live).
+  출력: lifted / v2.1 한 스텝 조건 / v2.1 lifting 보상 발생 / 10스텝 연속 /
+        기존 v2 판정(비교용) / 튕김에 나간 lifting 보상 비율 / 평균 최고 높이
+  [2]의 A/B 후보 열과 DIST 통계는 제거함 (분석 완료). EVAL_DUMP 기능은 유지.
+
+(d) 검증 1: 새 eval로 model_999 (v2로 학습된 정책) 측정, 200 에피소드
+  -> experiments/eval_v21_model999.txt
+   97.0%  gear lifted above 0.245
+   95.5%  lifted & v2.1 한 스텝 조건
+   78.5%  v2.1 lifting 보상 발생
+   58.0%  v2.1 lifting 보상 10스텝 연속
+   94.0%  기존 v2 판정 (이전 측정과 동일하게 재현 -> 비교 기준 일관성 확인)
+    4.5%  기존 v2 판정 10스텝 연속 (이전 측정과 동일)
+   lifting 보상 스텝/에피소드 25.2,  튕김에 나간 lifting 보상 비율 3.2% (시뮬레이션 3.3%와 일치)
+
+(e) 검증 2: 50 iteration 짧은 학습
+  python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0 --num_envs 256 \
+    --headless --seed 42 --max_iterations 50 --run_name v21_smoke
+  -> logs/rsl_rl/shelf_retrieval_ur5/2026-10-29_18-00-17_v21_smoke, 에러 없이 완료
+  같은 설정의 v2 학습(2026-10-29_17-33-04) 처음 50 iteration과 비교 (Episode_Reward):
+                         v2: it10 / it30 / it49 (max)        v2.1: it10 / it30 / it49 (max)
+   reaching_object     0.075 / 0.115 / 0.191 (0.191)       0.081 / 0.140 / 0.131 (0.175)
+   grasp_hold          0.014 / 0.014 / 0.034 (0.034)       0.001 / 0.009 / 0.059 (0.070)
+   lifting_object      0.019 / 0.000 / 0.001 (0.019)       0.000 / 0.000 / 0.000 (0.000)
+   grasp_lift_progress 0.012 / 0.004 / 0.008 (0.020)       0.000 / 0.005 / 0.009 (0.055)
+   mean_reward         0.288 / 0.442 / 0.720               0.215 / 0.493 / 1.013
+  해석: 초반 10스텝 연속 조건 때문에 grasp_hold가 처음엔 늦게 오르지만 it40 이후에는 v2보다 높음.
+        lifting_object가 50 iter 동안 0인 것은 예상 범위: v2에서도 거의 0이었고(최대 0.019,
+        튕김성 단발 보상으로 추정), v2.1은 들린 상태로 10스텝 연속 쥐어야 나옴.
+        본 학습에서 lifting_object가 수백 iter 안에 올라오는지 확인이 필요함.
+
+(f) 남겨둔 것
+  - 손 떨림 (그리퍼 damping 0.2, action_rate 페널티) - 이번에는 건드리지 않음
+  - grasp_lift_progress는 바닥 grasp 연속 조건("grasp")을 사용함. 들어올리기 전 단계의
+    shaping이라 lifting처럼 들린 상태의 연속 조건을 요구하지 않음. 튕김이 이 항목으로
+    새는지는 본 학습 후 확인 필요.
+  - 참고: v2 학습(2026-10-29_17-33-04)은 17:54:42에 model_350에서 멈춰 있었음
+    (50 iter 테스트 시작 18:00 이전. 멈춘 원인은 확인하지 않음).

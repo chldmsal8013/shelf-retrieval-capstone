@@ -259,30 +259,85 @@ def object_ee_distance_target_aware(
 
 
 # ======================= reward v2: grasp-aware terms =======================
-def _gear_grasped(
+# [reward v2.1] 2026-10-29: grasp checks now require the condition to persist (leaky streak).
+# Analysis: experiments/2026-10-29_grasp_check_design.txt (model_999, 200 episodes). Under v2,
+# 34.5% of the lifting reward went to knocks/bounces (gear airborne < 10 steps) while only 21% of
+# steps inside real holds were rewarded. Single-step checks (finger speed, gear/relative velocity,
+# finger tracking error) could not tell a knock from a hold (AUC ~0.5) because the policy's hand
+# chatters while holding, so v2.1 gates on persistence instead.
+#   v2   : finger 0.30~0.70 & |finger vel| < 2.0 & dist < 0.07          (single step)
+#   v2.1 : finger 0.30~0.70 & dist < 0.10, true now AND leaky streak >= 10 steps
+# - The finger-speed check is dropped: the gripper is position-controlled, so the finger also stops
+#   mid-range with nothing in it, and real holds were cut by finger chatter (|vel| median 1.1 rad/s).
+# - dist is relaxed to 0.10: the gear's root is offset ~2.7 cm from its center, so held gears
+#   flickered across 0.07.
+# - The lifting term keeps its own streak over (grasp & lifted). Reusing the floor-grasp streak let a
+#   gear that popped up right after a floor grasp pass at once (25% of lift reward on knocks in replay;
+#   3.3% with the separate streak). See experiments/analysis/an5_v21_cap_sim.py.
+# - The streak is capped at 20 so a long earlier hold can't carry over to a later knock.
+GRASP_STREAK_STEPS = 10  # control steps (0.2 s) the condition must persist
+GRASP_STREAK_LEAK = 2  # on a failed step the streak drops by this instead of resetting to 0
+GRASP_STREAK_CAP = 20  # upper bound of the streak
+
+
+def _gear_grasp_now(
     env: ManagerBasedRLEnv,
     finger_cfg: SceneEntityCfg,
     object_cfg: SceneEntityCfg,
     ee_frame_cfg: SceneEntityCfg,
     finger_lo: float = 0.30,
     finger_hi: float = 0.70,
-    max_dist: float = 0.07,
-    max_finger_speed: float = 2.0,
+    max_dist: float = 0.10,
 ) -> torch.Tensor:
-    """Bool mask: the object is between the closed fingers.
-
-    An empty gripper closes to 0.8; the finger joint stalls mid-range only when the object blocks it.
-    Requiring a stalled finger (low speed) and the object near the EE avoids rewarding a gripper that
-    merely sweeps through the mid-range while closing.
-    """
+    """Bool mask, single step: finger partly closed and the object near the EE."""
     robot = env.scene[finger_cfg.name]
     obj = env.scene[object_cfg.name]
     ee = env.scene[ee_frame_cfg.name]
     fid = robot.find_joints(["finger_joint"])[0][0]
     fpos = robot.data.joint_pos[:, fid]
-    fvel = robot.data.joint_vel[:, fid]
     dist = torch.norm(obj.data.root_pos_w - ee.data.target_pos_w[:, 0, :], dim=1)
-    return (fpos > finger_lo) & (fpos < finger_hi) & (fvel.abs() < max_finger_speed) & (dist < max_dist)
+    return (fpos > finger_lo) & (fpos < finger_hi) & (dist < max_dist)
+
+
+def _persistent(env: ManagerBasedRLEnv, key: str, cond: torch.Tensor) -> torch.Tensor:
+    """`cond` now AND a leaky streak of `cond` >= GRASP_STREAK_STEPS. Updated once per control step.
+
+    Several reward terms call this each step, so the result is cached per `key` by
+    `env.common_step_counter`. The env computes rewards after incrementing `episode_length_buf` and
+    before resetting, so the first call of a new episode sees `episode_length_buf == 1`; the streak
+    restarts there.
+    """
+    if not hasattr(env, "_grasp_streaks"):
+        env._grasp_streaks = {}
+    st = env._grasp_streaks.get(key)
+    step = env.common_step_counter
+    if st is not None and st["step"] == step:
+        return st["mask"]
+    if st is None or st["streak"].shape[0] != env.num_envs:
+        st = {"streak": torch.zeros(env.num_envs, dtype=torch.long, device=env.device)}
+    streak = torch.where(env.episode_length_buf <= 1, torch.zeros_like(st["streak"]), st["streak"])
+    streak = torch.where(cond, streak + 1, streak - GRASP_STREAK_LEAK).clamp(0, GRASP_STREAK_CAP)
+    st.update(streak=streak, mask=cond & (streak >= GRASP_STREAK_STEPS), step=step)
+    env._grasp_streaks[key] = st
+    return st["mask"]
+
+
+def _gear_grasped(
+    env: ManagerBasedRLEnv,
+    finger_cfg: SceneEntityCfg,
+    object_cfg: SceneEntityCfg,
+    ee_frame_cfg: SceneEntityCfg,
+    minimal_height: float | None = None,
+) -> torch.Tensor:
+    """Bool mask (reward v2.1): the gear is held and the hold has persisted.
+
+    With `minimal_height`, the condition (and its streak) also requires the gear above that height.
+    """
+    cond = _gear_grasp_now(env, finger_cfg, object_cfg, ee_frame_cfg)
+    if minimal_height is None:
+        return _persistent(env, "grasp", cond)
+    obj = env.scene[object_cfg.name]
+    return _persistent(env, f"grasp_lifted_{minimal_height}", cond & (obj.data.root_pos_w[:, 2] > minimal_height))
 
 
 def object_grasped(
@@ -302,10 +357,8 @@ def object_lifted_and_grasped(
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
 ) -> torch.Tensor:
-    """1 only when the object is above minimal_height AND held (knocking it up earns nothing)."""
-    obj = env.scene[object_cfg.name]
-    grasped = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
-    return (grasped & (obj.data.root_pos_w[:, 2] > minimal_height)).float()
+    """1 only when the object is above minimal_height AND held, both for a sustained streak (v2.1)."""
+    return _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg, minimal_height=minimal_height).float()
 
 
 def object_grasp_lift_progress(
