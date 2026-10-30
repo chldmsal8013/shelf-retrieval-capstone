@@ -57,7 +57,7 @@ UR5_ROBOTIQ_CFG = ArticulationCfg(
             effort_limit_sim=1650.0,
             velocity_limit_sim=10.0,
             stiffness=17.0,
-            damping=0.2,
+            damping=1.0,  # raised from 0.2: halves finger jitter from policy's small target fluctuations, no cost to firm-grasp success (see experiments/2026-10-29_gripper_jitter_investigation.txt)
         ),
         "gripper_finger": ImplicitActuatorCfg(
             joint_names_expr=["right_inner_finger_joint", "left_inner_finger_joint"],

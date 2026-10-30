@@ -291,8 +291,11 @@ class ShelfRetrievalEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.render_interval = self.decimation
 
         # fixed camera angle for consistent video recording
-        self.viewer.eye = (-0.90962, 1.15711, 1.13737)
-        self.viewer.lookat = (0.65, 0.0, 0.3)
+        # coordinates are relative to env 0's origin (robot base at (0,0,0))
+        self.viewer.origin_type = "env"
+        self.viewer.env_index = 0
+        self.viewer.eye = (0.0, -0.65, 0.65)
+        self.viewer.lookat = (0.72, 0.06, 0.34)
 
         self.sim.physx.bounce_threshold_velocity = 0.2
         self.sim.physx.bounce_threshold_velocity = 0.01
