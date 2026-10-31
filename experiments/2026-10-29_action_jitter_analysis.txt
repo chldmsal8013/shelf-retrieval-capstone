@@ -1,0 +1,94 @@
+2026-10-29  Policy arm action jitter: analysis of 3 fixes (analysis only, no training)
+==========================================================================================
+Context: experiments/2026-10-29_gripper_jitter_investigation.txt found that arm-action jitter is the
+main reason the gear slips/drops. Here: how big is it, and which of 3 fixes to try first.
+
+1. Measurement (model_999 of 2026-10-29_14-48-04, deterministic policy, 64 envs, 200 episodes,
+   gripper damping overridden back to 0.2 = training value; eval numbers reproduce 78.5% / 58.0%)
+   cmd: ALOG=<out.pt> EVAL_EPISODES=200 python experiments/analysis/eval_actlog.py \
+          --task Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0 --headless --num_envs 64 \
+          --checkpoint logs/rsl_rl/shelf_retrieval_ur5/2026-10-29_14-48-04/model_999.pt \
+          env.commands.object_pose.debug_vis=False env.scene.robot.actuators.gripper_drive.damping=0.2
+        python experiments/analysis/an7_action_jitter.py <out.pt>
+   (eval_actlog.py = eval_grasp.py + action logging; run it from scripts/rsl_rl/ or copy cli_args.py next to it)
+
+   - Arm actions are unclipped (agent clip_actions = null): |a| median ~1.2, p95 2-3.6, max 12.
+   - Step-to-step change sum(dA^2) per step (deterministic): 12.1 overall, 10.7 while holding the lifted gear.
+     rms dA per joint (held): pan .51 lift 1.41 elbow 1.89 w1 1.60 w2 1.32 w3 .77 (grip .09 = fine)
+     -> joint TARGET jumps ~0.4-0.95 rad every 20 ms (x scale 0.5); the arm PD (400/60) smooths it to
+        joint speeds of 1-2.3 rad/s rms even while just holding.
+   - lag-1 correlation of dA is negative (pan -0.41, w1 -0.53): targets flip sign step to step (25 Hz).
+   - Jitter is the same in approach / held / lifted-not-held phases -> it is a general habit, not a
+     reaction to the gear.
+   - Cross-check with training log: Episode_Reward/action_rate = -0.0018 at it999 -> sum(dA^2) ~18 in
+     training = 12.1 (deterministic) + 2*7*0.608^2 = 5.2 (exploration noise, std 0.608). Consistent.
+
+2. Why the current penalty does nothing
+   Per step (unscaled): positive reward ~3.2 (reaching .39 + grasp_hold 1.10 + progress 1.00 + lifting .70)
+   vs action_rate 1e-4 * 18 = 0.0018  ->  ~1/1800 of the reward. joint_vel (-1e-4) is ~0.009, also negligible.
+   Original Lift curriculum ramps both to -1e-1 over 10000 steps (~417 iters); here curriculum = None
+   (disabled since the first commit abb04e3).
+
+3. Option 1: larger action_rate weight
+   penalty share of reward at the CURRENT jitter level (sum dA^2 ~18 incl. noise):
+     -1e-3: ~0.6%   (too small to matter)
+     -5e-3: ~3%
+     -1e-2: ~5-6%   <- recommended (fine-tune)
+     -5e-2: ~27%
+     -1e-1: ~55%    (Lift curriculum end value; only after the task is learned)
+   Risk when training FROM SCRATCH: exploration noise alone (std 1.0 at start -> sum dA^2 ~14) is penalized,
+   and early positive reward is only reaching (~0.1-0.4). E.g. fresh run 2026-10-29_20-51-50 at it73:
+   reaching 0.145 vs action_rate at -1e-2 would be ~0.18 -> penalty > reward, PPO shrinks std, may
+   never discover lifting. -> From scratch: needs a ramp (curriculum). As FINE-TUNE of a policy that already
+   lifts: low risk, positive reward is already ~3.2/step.
+   Cost: zero code; hydra override env.rewards.action_rate.weight=-0.01 + --resume.
+
+4. Option 2: low-pass (EMA) on actions
+   Offline EMA on the logged (open-loop) actions, held phase, arm sum(dA^2):
+     alpha 1.0: 10.7 | 0.7: 4.6 (9 ms lag) | 0.5: 2.1 (20 ms) | 0.3: 0.67 (47 ms) | 0.2: 0.28 (80 ms)
+   Closed loop the policy can partly undo this by outputting larger actions (actions are unclipped).
+   Where: action manager level (an ActionTerm). Not an env wrapper: the wrapper does not see per-env resets
+   cleanly, and play/eval/export would bypass it unless added everywhere.
+   Isaac Lab has EMAJointPositionToLimitsActionCfg, but it maps actions to joint LIMITS (absolute), not
+   default + 0.5*a -> different action semantics, checkpoint not reusable. Clean way: subclass
+   JointPositionAction, override process_actions (EMA on processed targets) and reset (init to current
+   joint pos) - ~25 lines + cfg class. Needs retraining (at least fine-tune) since dynamics change;
+   filter state is not observed (obs last_action stays raw) - usually OK in practice.
+
+5. Option 3: smaller arm action scale (0.5 -> e.g. 0.25)
+   The jitter is not a scale problem: rms dA (~1.5) is larger than the typical |a| (~1.2), i.e. the policy
+   emits noise-like swings. With unclipped actions a retrained policy can simply double its outputs, so
+   the jitter in rad is not guaranteed to halve. Side effects: Gaussian exploration in joint space halves
+   (std*scale) -> slower/narrower search (the wide pose_range test already showed approach failures);
+   existing checkpoints map to different targets -> full retrain needed. Not recommended now.
+
+6. Recommendation (deadline close, v2.1 + damping 1.0 run 2026-10-29_20-51-50 in progress)
+   Option 1 as a FINE-TUNE: let the current run finish (don't stop it), then resume from its final/best
+   checkpoint with action_rate -1e-2 for ~200-300 iters:
+     python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0 --headless \
+       --resume --load_run 2026-10-29_20-51-50 --checkpoint model_XXXX.pt --max_iterations 300 \
+       --run_name ft_actrate1e-2 env.rewards.action_rate.weight=-0.01
+   Check: (a) held-phase sum(dA^2) (an7) drops from ~10.7 to a few, (b) eval_grasp sustained >= base run,
+   (c) lifting_object in the log does not fall. If lifting drops, retry with -5e-3. Keep the base checkpoint
+   as the result for the report either way.
+   If more smoothing is needed later: add option 2 (alpha ~0.5) on top. Option 3: skip.
+   Not verified: none of the fixes were trained in this analysis.
+
+7. 2026-10-30 follow-up: first fine-tune attempts failed - cause = num_envs, not the penalty
+   Runs: 2026-10-30_12-16-12_ft_actrate1e-2 (diverged at it2113), 2026-10-30_12-28-27_ft_actrate5e-3_test.
+   - params/env.yaml diff vs base 2026-10-29_20-51-50: ONLY num_envs 256 -> 4096 (+ the weight). The command
+     suggested in section 6 omitted --num_envs 256, so the cfg default 4096 was used.
+   - PhysX buffers are defaults sized fine for 256 envs (gpu_collision_stack_size 64 MB). Base run: 0 overflow
+     messages in 2000 iters (/tmp/v21_damping1.log). At 4096 envs -> collisionStackSize overflow ->
+     "Contacts have been dropped" -> gear loses contact with fingers/floor -> object_dropping.
+   - Evidence it is the env, not the weight: dropping jumps to 0.60 (1e-2) and 0.60 (5e-3) after 3 iterations,
+     identical for both weights, while policy std is unchanged (0.81) - the policy cannot change that fast.
+   - Iteration count: rsl_rl resume keeps the checkpoint's iteration (1999) and runs max_iterations MORE
+     (on_policy_runner.learn: total_it = start_it + num_learning_iterations). 1999+50 = 2049 -> exactly 50 ran;
+     1999+300 = 2299. Not a bug. Optimizer state + learning rate are restored from the checkpoint (not reset).
+   - First ~10 iterations after any (re)start: init_at_random_ep_len=True -> short episode stats
+     (base run it0 also 14 steps). Ignore them when comparing.
+   - Pre-existing: base run already had 62/2000 iterations with value loss > 1e3 (first at it324): rare
+     physics blow-ups. At 4096 envs: 23 of 115 iterations -> the final divergence of the 1e-2 run.
+   Next: same command + --num_envs 256 (+ tee the console to a log). If dropping still rises, run a control
+   resume at weight -1e-4 to separate the resume effect from the penalty.

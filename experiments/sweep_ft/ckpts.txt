@@ -1,0 +1,34 @@
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-29_20-51-50/model_1999.pt logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_13-03-50_ft_actrate5e-3_n256/model_2000.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_13-03-50_ft_actrate5e-3_n256/model_2050.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_13-03-50_ft_actrate5e-3_n256/model_2100.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_13-03-50_ft_actrate5e-3_n256/model_2148.pt logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2150.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2200.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2250.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2300.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2350.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2400.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2450.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2500.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2550.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2600.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2650.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2700.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2750.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2800.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2850.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2900.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_2950.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3000.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3050.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3100.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3150.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3200.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3250.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3300.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3350.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3400.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3450.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3500.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3550.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3600.pt
+logs/rsl_rl/shelf_retrieval_ur5/2026-10-30_14-04-18_ft_more_training/model_3647.pt
