@@ -101,6 +101,9 @@ class UR5ShelfRetrievalEnvCfg(ShelfRetrievalEnvCfg):
             scale=0.4,
             use_default_offset=False,
             offset=0.4,
+            # keep the finger target inside the joint range: targets below the open limit (0) preceded
+            # the physics blow-ups seen in later checkpoints (experiments/2026-10-30_checkpoint_sweep.txt)
+            clip={"finger_joint": (0.0, 0.8)},
         )
 
         self.commands.object_pose.body_name = "wrist_3_link"

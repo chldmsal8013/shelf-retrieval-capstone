@@ -156,7 +156,7 @@ def _eval_hook(env):
     if "arows" not in st: st["arows"] = []
     arm_ids = robot.find_joints(["shoulder_pan_joint","shoulder_lift_joint","elbow_joint","wrist_1_joint","wrist_2_joint","wrist_3_joint"], preserve_order=True)[0]
     st["arows"].append(torch.cat([am.action, am.prev_action, robot.data.joint_pos_target[:, arm_ids], robot.data.joint_pos[:, arm_ids],
-        robot.data.joint_vel[:, arm_ids], torch.stack([gz, fj, fvel, dist, rew.float(), reset.float(), cur.float()],1)],1).cpu())
+        robot.data.joint_vel[:, arm_ids], torch.stack([gz, fj, fvel, dist, rew.float(), reset.float(), cur.float()],1), robot.data.joint_pos_target[:, st["fid"]:st["fid"]+1], robot.data.joint_pos_limits[:, st["fid"]]],1).cpu())
     if _DUMP:
         bid, ij = st["bid"], st["inner"]
         w_b = robot.data.body_ang_vel_w[:, bid]

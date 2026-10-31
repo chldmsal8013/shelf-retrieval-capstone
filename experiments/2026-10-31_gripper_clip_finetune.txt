@@ -1,0 +1,36 @@
+2026-10-31  Gripper target clip + fine-tune from model_2850
+=========================================================
+Change: config/ur5/joint_pos_env_cfg.py gripper_action clip={"finger_joint": (0.0, 0.8)} (applied after scale/offset).
+USD finger_joint limits: 0.000 - 0.820.
+
+Smoke (50 iter, resume 2850, logs/.../2026-10-31_13-20-12_clip_smoke): no errors, no collisionStack messages;
+  applied finger target min 0.000 / max 0.800 in a 200-episode rollout.
+
+Main run: logs/rsl_rl/shelf_retrieval_ur5/2026-10-31_13-25-59_ft_clip_actrate5e-3  (console: /tmp/ft_clip_actrate5e-3.log)
+  python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0 --headless --num_envs 256 \
+    --resume --load_run 2026-10-30_14-04-18_ft_more_training --checkpoint model_2850.pt --max_iterations 400 \
+    --run_name ft_clip_actrate5e-3 env.rewards.action_rate.weight=-0.005 agent.save_interval=25
+  verified in params: action_rate -0.005, num_envs 256, save_interval 25, clip present. 0 collisionStack messages.
+
+Stability, iterations 2850-3250 (vs ft_more_training over the same range, no clip, action_rate -1e-4):
+  value loss > 1e3: 19% vs 49% | lr at 1e-5 floor: 22% vs 50% | std 0.822->0.838 vs 0.823->0.860
+
+Surprise: clip hurts the un-retrained 2850 policy (sus10 69.7/69.9 -> 60.5/62.5 on seeds 42/7).
+  The policy holds the gear with a raw finger target ~3.4 (91% of held steps > 0.8): PD error ~2.8 rad
+  -> ~8x the grip force of a target clipped at 0.8 (error ~0.33). The upper bound cuts grip force;
+  only the lower bound is related to the blow-ups. Fine-tuning recovers most of it.
+
+Sweep (seed 42, 600 eps, clip on): experiments/sweep_clip/summary.txt
+  2850(clip) 60.5 | 2875 64.3 | 2900 66.0 | 2925 63.7 | 2950 59.7 | 2975 65.8 | 3000 67.2 | 3025 63.0 | 3050 60.4
+  3075 61.6 | 3100 63.3 | 3125 59.0 | 3150 65.7 | 3175 67.7 | 3200 66.8 | 3225 65.2 | 3249 70.4
+Confirm (seed 7, 1200 eps): 3000 70.2 | 3175 69.7 | 3249 73.0
+  pooled 1800 eps: 3249 ~72.1%  vs  2850 (no clip) ~69.8%  -> +2.3pp, ~1.5 SE: not a decisive win.
+
+Finger target / blow-ups (256 envs, 600 eps, seed 42; experiments/analysis/an8_finger_target.py):
+  2850 no clip : raw<0 1.67% | applied target -13 .. 195 | fj<-0.05 0.126% | blow-up envs 4/256
+  3249 clip    : raw<0 1.51% | applied target 0.000 .. 0.800 | fj<-0.05 0.007% | blow-up envs 0/256
+  The policy still outputs targets < 0 (1.5%) but the clip stops them; fj still dips slightly (min -0.35)
+  from contact, 18x less often.
+
+Conclusion: 3249 = same-or-slightly-better success (+2.3pp, not significant) and no blow-ups in 600 episodes.
+Idea not tested: lower bound only, or a looser upper bound (e.g. 0..3), to keep the strong grip.
