@@ -1,0 +1,60 @@
+2026-11-01  model_3249 (clip 0.8): why momentary grasp (~91%) does not become sustained (~72%)
+==============================================================================================
+Checkpoint: logs/rsl_rl/shelf_retrieval_ur5/2026-10-31_13-25-59_ft_clip_actrate5e-3/model_3249.pt
+Analysis only, no training. Scripts (experiments/analysis/):
+  eval_gaplog.py      = eval_grasp.py + per-step log (gear pose, EE pos, finger, grasp masks), GLOG=<out.pt>
+  an9_gap_episodes.py   split into episodes, rates           an10_loss_timeline.py  when/where the gear is lost
+  an11_slip_onset.py    grasp quality / EE motion at slip      an12_slip_hazard.py    per-step slip hazard
+Main rollout: 1200 episodes, 256 envs, seed 42 -> lifted 92.3 / momentary 91.2 / sustained 72.3 (= eval_grasp).
+
+1. Breakdown of the gap (227 of 1200 episodes = momentary but not sustained)
+   real drop, gear left the hand (dist > 0.15)            180  (15.0pp)
+   short lift then set down / brief condition flicker      31  ( 2.6pp)
+   grasped too late (< 25 steps left in the episode)       16  ( 1.3pp)
+   -> the distance-threshold flicker that dominated model_999 (15.5pp) is gone after v2.1.
+   Also: 20% of SUSTAINED episodes lose the gear later (32% of all lifted-grasp episodes lose it at some point).
+
+2. When / where the gear is lost (all 350 loss events)
+   time after first lifted grasp: 0-9 steps 17% | 10-29 steps 50% | 30-99 27% | >=100 5%
+   78% of losses with the gripper still commanded closed (target 0.8) -> slips, not releases.
+   finger just before loss 0.6-0.8 (normal hold 0.45-0.49): gear squeezes out between the fingers.
+   Typical episode: grasp + lift by step ~10-25, carry to z~0.55 (lifting only needs 0.245) and to the
+   +y side wall (EE |y| >= 0.30 in 98% of in-hand steps, +y in 916/955 episodes regardless of gear side),
+   then hold there, gear often against the wall.
+   Slip hazard (gear separates within 5 steps), 153k in-hand steps, base 0.48%:
+     EE accel <2 m/s2: 0.02% | 10-20: 2.7% | 20-40: 3.6% | 40-80: 4.1%     (>100x)
+     finger 0.42-0.46: 0.05% | >=0.50: ~0.3-0.8%; gear-EE dist <0.04: 0.04% | 0.06-0.08: 3.2%
+     accel>=20 & finger>=0.50: 7.1%  vs  neither: 0.04%
+     EE z < 0.5 (transport: lifting + swing to the wall): 16% of in-hand time, 76% of all slips
+     at the holding spot (z 0.5-0.6): 0.13% per step
+   At grasp time, episodes that later lose the gear are already shallower: finger 0.51 vs 0.47, dist 5.1 vs 4.3 cm.
+
+3. Simulation artifact: the gear passes THROUGH the 2 cm shelf walls
+   245/1200 episodes (20.4%) end with the drop termination (gear z < 0.15). Where the gear left:
+     side wall 9.8% | front opening 7.9% | floor 1.9% | back wall 0.8%
+   121 episodes: gear crosses a side-wall plane while still in the hand (dist 4 cm) at 2.5-3.8 m/s.
+   Check (same policy, same seed, only geometry changed): walls/floor 2 cm -> 8 cm, inner faces unchanged
+     (left/right y=+-0.445, back x=0.99, floor z=0.16 with top still 0.20)
+     -> lifted 96.4 / momentary 95.7 / sustained 83.0  (+10.7pp)   [experiments/pose_range_3249/thick_walls_*.txt]
+     drop terminations 20.4% -> 7.2% (left: front opening 7.0%); slips still happen (27% of episodes lose the
+     gear once) but the gear stays in the shelf and is often re-grasped.
+
+4. pose_range: training and all evals use x+-3 cm, y+-10 cm, yaw+-15 deg (= the "wide" range of 10-08).
+   600 eps, seed 42 (sustained): narrow x1/y2/yaw10 70.7 | train x3/y10/yaw15 70.4 | x5/y15/yaw30 70.5 |
+   x8/y20/yaw45 66.2 (override verified: gear y at reset -0.199..0.198). Within the training range success
+   is flat vs x0, y0, yaw0 (68-74% per bin, noise level). [experiments/pose_range_3249/]
+
+5. Pregrasp reset pose (-0.146, -0.895, 0.659, -1.335, -1.571, 0), set 09-28:
+   the shelf widening (e3d66d4) only raised the ceiling (0.60 -> 0.85) and moved the side walls (+-0.275 -> +-0.405);
+   floor, back wall and gear position are unchanged. EE at reset = (0.750, 0.000, 0.300) = 10 cm above the
+   nominal gear. Lift time and never-grasped rate are the same for |y0| 0-3 / 3-6 / 6-10 cm.
+   Never-lifted episodes (7.7%): 78/92 knocked the gear off the shelf, not a reach problem. -> no recalculation needed.
+   (The high hold at z~0.55 is only possible since the ceiling was raised.)
+
+Recommendations (priority)
+ 1. Fix the wall/floor tunneling: thicken walls and floor (keep inner faces), or enable CCD for the gear.
+    Measured +10.7pp with the existing policy. Env change -> new benchmark; re-measure the baseline numbers.
+ 2. Then target the transport slips (76% of slips, high EE acceleration): penalize EE speed/accel while the
+    gear is grasped, or stop rewarding the long carry (lift reward has no height cap). Needs a fine-tune.
+ 3. Grasp depth (finger >= 0.50 / dist >= 0.05 at grasp is ~15x riskier): lower priority, less certain.
+ Not needed: wider pose_range work, reset pose recalculation.
