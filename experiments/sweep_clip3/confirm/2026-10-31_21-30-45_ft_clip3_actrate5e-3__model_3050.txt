@@ -1,0 +1,12 @@
+========================================================================
+EVAL episodes: 1202   (grasp check = reward v2.1, from mdp.rewards)
+EVAL  94.9%  (1141)  gear lifted above 0.245
+EVAL  94.3%  (1134)  lifted & grasp condition true for one step (v2.1 single step, no streak)
+EVAL  82.7%  ( 994)  lifting reward fired (v2.1: lifted grasp held for a streak) = what the reward pays
+EVAL  71.2%  ( 856)  lifting reward fired for >= 10 consecutive steps
+EVAL  92.4%  (1111)  OLD v2 lifting check fired (|fvel|<2, dist<0.07, single step) - for comparison
+EVAL  72.5%  ( 872)  OLD v2 lifting check fired for >= 10 consecutive steps
+EVAL lifting-reward steps per episode               : 100.1
+EVAL share of lifting reward paid on short lifts (<10 steps airborne): 0.2%
+EVAL mean max gear z per episode                    : 84.5087
+========================================================================

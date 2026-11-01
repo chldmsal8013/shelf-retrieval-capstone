@@ -34,3 +34,19 @@ Finger target / blow-ups (256 envs, 600 eps, seed 42; experiments/analysis/an8_f
 
 Conclusion: 3249 = same-or-slightly-better success (+2.3pp, not significant) and no blow-ups in 600 episodes.
 Idea not tested: lower bound only, or a looser upper bound (e.g. 0..3), to keep the strong grip.
+
+Option B: clip upper bound 3.0 (lower bound 0 kept), same recipe from model_2850
+  run: logs/rsl_rl/shelf_retrieval_ur5/2026-10-31_21-30-45_ft_clip3_actrate5e-3 (console /tmp/ft_clip3_actrate5e-3.log)
+  clip passed as hydra override 'env.actions.gripper_action.clip={finger_joint:[0.0,3.0]}' (source stays 0.8);
+  the same override is used for every eval of this run. params verified; 0 collisionStack messages.
+  Sweep seed 42 (experiments/sweep_clip3/summary.txt): 2850 67.2 ... 3050 72.2, 3200 70.9, 3225 71.0, 3249 73.5
+  Confirm seed 7 (1200 eps): 3050 71.2 | 3225 71.9 | 3249 73.3
+  -> best = 3249: pooled 73.4% vs 72.1% for the 0.8-clip 3249 (+1.3pp, < 1 SE: no real difference).
+  Stability (256 envs, 600 eps, seeds 42 + 7):
+                       blow-up envs   fj<-0.05     fj min    training value-loss spikes (2850-3250)
+    clip 0.8 (3249)       0/512        ~0.005%     -0.35          19%
+    clip 3.0 (3249)       2/512        ~0.085%     -0.78          33%
+    no clip (2850)        4/256         0.126%     -8.8 (blow-up) 49%
+  The lower bound alone does not keep finger_joint from going negative: with targets up to 3.0, the finger
+  still overshoots the open limit (likely the large target swing 3.0 -> 0 when opening; not verified).
+  Decision: keep clip 0.8 / ft_clip_actrate5e-3 model_3249 as final.
