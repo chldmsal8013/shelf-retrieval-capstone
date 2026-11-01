@@ -374,3 +374,18 @@ def object_grasp_lift_progress(
     grasped = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
     progress = torch.clamp((obj.data.root_pos_w[:, 2] - rest_height) / max_rise, 0.0, 1.0)
     return grasped.float() * progress
+
+
+def joint_vel_l2_unless_blowup(
+    env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"), blowup_term: str = "robot_blowup"
+) -> torch.Tensor:
+    """Same as ``joint_vel_l2``, but 0 for envs whose ``blowup_term`` termination fired this step.
+
+    Terminations are computed before rewards, so the step that triggers the blow-up reset would otherwise be
+    paid a penalty on the exploded joint speeds (-2e3 per step or inf, vs. |reward| < 0.5 on normal steps).
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    pen = torch.sum(torch.square(asset.data.joint_vel[:, asset_cfg.joint_ids]), dim=1)
+    if blowup_term in env.termination_manager.active_terms:
+        pen = torch.where(env.termination_manager.get_term(blowup_term), torch.zeros_like(pen), pen)
+    return pen

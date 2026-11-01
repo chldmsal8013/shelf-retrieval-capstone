@@ -52,3 +52,22 @@ def object_reached_goal(
 
     # rewarded if the object is lifted above the threshold
     return distance < threshold
+
+
+def robot_physics_blowup(
+    env: ManagerBasedRLEnv,
+    max_joint_speed: float = 50.0,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Reset an env whose robot physics has exploded.
+
+    True when any selected joint speed exceeds ``max_joint_speed`` [rad/s], or any robot joint position or
+    velocity is NaN/inf. The UR5 runs at ~3 rad/s at most; exploded envs jump to 1e3-1e6 rad/s within a step
+    (experiments/2026-11-01_thick_walls_finetune.txt). Physics is unchanged; this only stops the episode.
+    """
+    robot = env.scene[asset_cfg.name]
+    vel = robot.data.joint_vel
+    pos = robot.data.joint_pos
+    too_fast = vel[:, asset_cfg.joint_ids].abs().amax(dim=1) > max_joint_speed
+    not_finite = ~(torch.isfinite(vel).all(dim=1) & torch.isfinite(pos).all(dim=1))
+    return too_fast | not_finite

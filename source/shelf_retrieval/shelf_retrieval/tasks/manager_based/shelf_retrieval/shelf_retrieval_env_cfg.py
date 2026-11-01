@@ -39,16 +39,19 @@ class ObjectTableSceneCfg(InteractiveSceneCfg):
     object: RigidObjectCfg | DeformableObjectCfg = MISSING
 
      # Shelf floor (받침 역할 겸함)
+    # floor / side walls / back wall are 8 cm thick (was 2 cm) with the inner faces unchanged
+    # (floor top 0.20, side walls |y| 0.405, back wall x 0.95): the fast-moving 12 g gear tunneled
+    # through the 2 cm boxes (experiments/2026-11-01_gap_analysis_model3249.txt)
     shelf_floor = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfFloor",
         spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.83, 0.02),
+            size=(0.42, 0.83, 0.08),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 0.19)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.0, 0.16)),
     )
 
     shelf_ceiling = AssetBaseCfg(
@@ -66,37 +69,37 @@ class ObjectTableSceneCfg(InteractiveSceneCfg):
     shelf_left_wall = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfLeftWall",
         spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.02, 1.32),
+            size=(0.42, 0.08, 1.32),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.415, 0.86)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, 0.445, 0.86)),
     )
 
     shelf_right_wall = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfRightWall",
         spawn=sim_utils.CuboidCfg(
-            size=(0.42, 0.02, 1.32),
+            size=(0.42, 0.08, 1.32),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, -0.415, 0.86)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.76, -0.445, 0.86)),
     )
 
     shelf_back_wall = AssetBaseCfg(
         prim_path="{ENV_REGEX_NS}/ShelfBackWall",
         spawn=sim_utils.CuboidCfg(
-            size=(0.02, 0.83, 0.65),
+            size=(0.08, 0.83, 0.65),
             collision_props=sim_utils.CollisionPropertiesCfg(),
             rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
             mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
         ),
-        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.96, 0.0, 0.525)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.99, 0.0, 0.525)),
     )
 
     # ===== Tier 2 (upper shelf): shares shelf_ceiling (z=0.61) as its floor =====
@@ -229,8 +232,9 @@ class RewardsCfg:
     # action penalty
     action_rate = RewTerm(func=mdp.action_rate_l2, weight=-1e-4)
 
+    # = joint_vel_l2, except 0 on the step where the robot_blowup termination fires (exploded joint speeds)
     joint_vel = RewTerm(
-        func=mdp.joint_vel_l2,
+        func=mdp.joint_vel_l2_unless_blowup,
         weight=-1e-4,
         params={"asset_cfg": SceneEntityCfg("robot")},
     )
@@ -244,6 +248,20 @@ class TerminationsCfg:
 
     object_dropping = DoneTerm(
         func=mdp.root_height_below_minimum, params={"minimum_height": 0.15, "asset_cfg": SceneEntityCfg("object")}
+    )
+
+    # reset envs whose physics exploded (arm joint speed > 50 rad/s or non-finite robot state) so they do not
+    # feed inf/NaN rewards to PPO (experiments/2026-11-01_thick_walls_finetune.txt)
+    robot_blowup = DoneTerm(
+        func=mdp.robot_physics_blowup,
+        params={
+            "max_joint_speed": 50.0,
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
+                             "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"],
+            ),
+        },
     )
 
 

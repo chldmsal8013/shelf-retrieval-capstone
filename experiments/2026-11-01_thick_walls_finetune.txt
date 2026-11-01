@@ -1,0 +1,106 @@
+2026-11-01  Thick shelf walls/floor (2 cm -> 8 cm) + fine-tune from model_3249
+===========================================================================
+Change (shelf_retrieval_env_cfg.py, inner faces unchanged; ceiling unchanged):
+  floor      size z 0.02 -> 0.08, pos z 0.19 -> 0.16          (top stays 0.20)
+  side walls size y 0.02 -> 0.08, pos y +-0.415 -> +-0.445    (inner face stays |y| 0.405)
+  back wall  size x 0.02 -> 0.08, pos x 0.96 -> 0.99          (inner face stays x 0.95)
+  Same values as the hydra-override test in 2026-11-01_gap_analysis_model3249.txt.
+  clip {"finger_joint": (0.0, 0.8)} unchanged.
+
+1. New baseline (no retraining): ft_clip_actrate5e-3/model_3249 on thick walls
+   seed 42 (775 eps): lifted 96.1 | momentary 95.4 | sus10 82.7
+   seed 7 (1295 eps): lifted 96.4 | momentary 95.7 | sus10 83.9
+   pooled 83.5% +- 0.8 (N=2070)   [thin walls: ~72.1%]
+   blow-up envs 1/256 (512 eps)   [thin walls: 0/256]   files: thick_walls/baseline/
+
+2. Fine-tune
+   run: logs/rsl_rl/shelf_retrieval_ur5/2026-11-01_18-50-27_ft_thick_actrate5e-3 (console /tmp/ft_thick_actrate5e-3.log)
+   python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0 --headless --num_envs 256 \
+     --resume --load_run 2026-10-31_13-25-59_ft_clip_actrate5e-3 --checkpoint model_3249.pt --max_iterations 400 \
+     --run_name ft_thick_actrate5e-3 env.rewards.action_rate.weight=-0.005 agent.save_interval=25
+   verified in params: action_rate -0.005, num_envs 256, save_interval 25, clip (0, 0.8), 8 cm floor/walls. 0 collisionStack.
+
+   DIVERGED: crashed at iteration 3332 of 3649 ("normal expects all elements of std >= 0.0").
+     3250-3316: stable, value loss 9-22, no spikes.
+     3317: value loss 1.5e21, then inf 3318-3323, short recovery 3324-3328, inf 3329-3331, NaN 3332 -> crash.
+     mean reward reached -2e26 = an env with exploding joint speeds feeding the action_rate/joint_vel penalties.
+   checkpoints saved: 3250 3275 3300 3325 (all finite; 3325 is after the first inf burst).
+
+3. Sweep (thick walls; sus10)
+              seed 42 (~775)  seed 7 (~1300)  pooled          blow-up envs (512 eps, seed 42)
+   3249 base     82.7            83.9          83.5 +- 0.8     1/256
+   3250          79.1             -              -               -
+   3275          76.2             -              -               -
+   3300          82.4            87.0          85.3 +- 0.8     1/256
+   3325          85.5            78.3          81.0 +- 0.9     1/256
+   3300 vs 3249: +1.8pp (~1.6 SE) -> not a clear win. 3325 is worse (and post-blow-up).
+
+4. Divergence cause (eval traces, thick_walls/*gaplog*.pt; eval_actlog an8)
+   Every eval blow-up has the same shape: the gear was dropped earlier and lies still in the back +y corner
+   (gx 0.91-0.92, gy 0.394-0.396; corner = x 0.95 / y 0.405), the policy descends toward it
+   (EE z 0.44 -> 0.35, EE x -> 0.92), the fingers are forced open against the walls while commanded closed
+   (fj 0.45 -> -0.1 .. -1.1 in 2-3 steps), then the articulation explodes (arm speed > 1000 rad/s).
+     3249 env 169 step 420, 3300 env 240 step 395 (both reproduced with positions); 3325 env 232 step 54 (actlog only).
+   With 2 cm walls this state was rare: a gear sent toward the corner usually tunneled out of the shelf
+   (gap analysis sec. 4), so the policy almost never tried to re-grasp in the corner.
+   Training samples with action noise (std 0.84) -> far more corner jams than the deterministic eval -> crash.
+   (Training-side cause is inferred from the eval traces + the reward blow-up; the training env itself was not traced.)
+
+Conclusion
+  - Thick walls: +11pp sustained grasp with the same policy (72.1 -> 83.5), but a new jam/blow-up mode (~1 env per 512 eps).
+  - The 400-iter fine-tune is not usable as-is: it crashes in ~70 iterations, and the pre-crash checkpoints are not
+    clearly better than the baseline. Best clean candidate: 3300 (85.3%, before the first blow-up at 3317).
+  - Needed before another fine-tune: stop exploded envs from reaching PPO (not implemented; awaiting approval).
+
+
+===========================================================================
+Retry with a blow-up termination (same day)
+===========================================================================
+Changes (physics unchanged):
+  mdp/terminations.py  robot_physics_blowup: True if any arm joint speed > 50 rad/s, or any robot joint pos/vel
+                       is NaN/inf. Added as TerminationsCfg.robot_blowup next to time_out / object_dropping
+                       (terminal, not a time-out -> no value bootstrap).
+  mdp/rewards.py       joint_vel_l2_unless_blowup = joint_vel_l2, but 0 for envs where robot_blowup fired this step.
+                       Needed because Isaac Lab computes terminations -> rewards -> reset: the blow-up step was
+                       still paid -2262 (joint_vel term -113109 x 1e-4 x ...; normal |reward| < 0.5) and could be inf.
+                       RewardsCfg.joint_vel now uses it (weight -1e-4 unchanged; identical on every other step).
+
+Verification
+  unit test (fake env): arm 60 rad/s -> reset, finger-only 60 rad/s -> no reset, NaN vel -> reset, inf pos -> reset.
+  replay (experiments/analysis/eval_blowcheck.py, model_3249, seed 42, 256 envs, deterministic):
+    the old blow-up (env 169, step 420, gear in the back +y corner) now triggers robot_blowup at exactly step 420;
+    the env restarts at the reset pose (EE 0.750, 0.000, 0.300) and continues normally; no NaN/inf anywhere.
+    blow-up step reward: -2262 (termination only) -> -0.0009 (with the guarded joint_vel). all-step range -0.018..0.479.
+  smoke: 50 iter from 3249 (logs/.../2026-11-01_19-55-42_blowup_smoke): no errors, no collisionStack;
+    robot_blowup fired in 12/50 iterations (training jams are frequent), max value loss 19.8.
+
+Main run: logs/rsl_rl/shelf_retrieval_ur5/2026-11-01_19-59-17_ft_thick_blowguard_actrate5e-3 (console /tmp/ft_thick_blowguard.log)
+  python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0 --headless --num_envs 256 \
+    --resume --load_run 2026-10-31_13-25-59_ft_clip_actrate5e-3 --checkpoint model_3249.pt --max_iterations 400 \
+    --run_name ft_thick_blowguard_actrate5e-3 env.rewards.action_rate.weight=-0.005 agent.save_interval=25
+  verified in params: action_rate -0.005, num_envs 256, save_interval 25, clip (0, 0.8), 8 cm walls,
+    robot_blowup termination, joint_vel_l2_unless_blowup.
+  Completed 3249 -> 3648, NO divergence: no inf/NaN, no errors, 0 collisionStack.
+    value loss > 1e3: 0.3% of iterations (max 3.4e3)  [thin-wall clip run: 19.2%, max 1.4e35]
+    lr at 1e-5 floor: 9.7% [22.3%] | std 0.836 -> 0.833 | drop termination 0.116 -> 0.081
+    robot_blowup fired in 53/400 iterations (~0.05% of episodes).
+
+Sweep, seed 42 (600 eps, sus10): experiments/thick_walls/sweep_guard/summary.txt
+  3250 79.4 | 3275 76.2 | 3300 83.0 | 3325 81.8 | 3350 79.2 | 3375 84.0 | 3400 82.0 | 3425 83.9 | 3450 84.8
+  3475 76.3 | 3500 81.1 | 3525 86.0 | 3550 86.2 | 3575 85.7 | 3600 87.5 | 3625 88.2 | 3648 87.6
+Confirm, seed 7 (1200 eps): 3600 87.0 | 3625 87.8 | 3648 86.0   (experiments/thick_walls/sweep_guard_seed7/)
+
+Pooled (seed 42 + seed 7, ~2070 eps), thick walls:
+                                  sus10           momentary   vs baseline (guard code)
+  3249 baseline (old code)        83.5 +- 0.8     95.6
+  3249 baseline (guard code)      83.1 +- 0.8     95.4        -
+  3600                            87.2 +- 0.7     98.0        +4.1pp (z 3.7)
+  3625                            87.9 +- 0.7     97.6        +4.8pp (z 4.4)   <- best
+  3648                            86.6 +- 0.7     98.4        +3.5pp (z 3.2)
+  The last 5 checkpoints (3550-3648) are all 85.7-88.2 on seed 42 -> a plateau, not a lucky checkpoint.
+
+Physics check, model_3625 (seed 42, 512 eps): robot_blowup resets 0, arm > 50 rad/s 0/256, no NaN/inf;
+  finger target applied 0.000-0.800, raw<0 2.05% (clipped), fj<-0.05 0.016% (3249: 0.013%).
+
+Conclusion: ft_thick_blowguard_actrate5e-3/model_3625 = 87.9% sustained on thick walls,
+  clearly above the pre-fine-tune baseline 83.5% (+4.4pp vs old-code number, +4.8pp vs same-code number).
