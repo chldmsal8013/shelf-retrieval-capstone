@@ -149,3 +149,14 @@ Pull test model_3975: plain check passes at hand-over 9/32 and 11/32; not lifted
 Conclusion: the stricter grasp_hold removes the exploit; GearBase sustained grasp 10.0% -> ~20.5% (3850-4000).
   Training past ~4150 lowers lifting again (cause not traced; not the hold exploit, grasp_hold stays low).
   Candidate: model_3850 (earliest of the tied three, highest lifted rate on both seeds).
+
+Final: model_3850 confirmed (user). Extra eval seed 13, 2069 eps (experiments/gearbase/final_3850/):
+  lifted 43.9 | momentary 40.0 | sus10 18.9   (seed 13 was not used to pick the checkpoint)
+  pooled seeds 42 + 7 + 13 (3608 eps): lifted 44.7 | momentary 41.1 | sus10 19.6 +- 0.7
+Videos (final_videos/, same camera as the floor videos): gearbase_FINAL_model3850_19.6pct_seed7.mp4 (fumbles, then
+  pulls the gear off at step 183 and holds it to the end), gearbase_ONESHOT_model3850_seed71.mp4 (lifted at step 43).
+  80 recorded episodes (play_log, seeds 1-80), experiments/analysis/an14_oneshot_gearbase.py:
+  one-shot 3 | success after fumbling 6 | lifted then dropped 30 | never lifted 41.
+Monitor failure, cause: the alarm ran `ls -td .../*_gearbase_hold5mm_ft3625` before train.py had created the run dir
+  (empty path -> gb_prog.py failed silently under 2>/dev/null, never alarmed); the eval loop executed run_sweep_gb.sh
+  directly but it had no execute bit (Permission denied, output only in the background log).

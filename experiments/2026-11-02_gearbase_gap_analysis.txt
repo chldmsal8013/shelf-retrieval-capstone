@@ -1,0 +1,56 @@
+2026-11-02  Why GearBase model_3850 is at 19.6% sustained (floor model_3625: 87.9%)  -- analysis only, nothing changed
+=====================================================================================
+Data: eval_gaplog on model_3850, GearBase, seed 42, 512 episodes (experiments/gearbase/gap_3850/; same numbers as the
+  sweep: lifted 45.9, sus10 20.5). Scripts: experiments/analysis/an15_gearbase_gap.py, experiments/analysis/pull_physics.py.
+
+1. Failure breakdown (episodes)                              floor model_3249 (gap analysis) for scale: lifted 96%
+   success (lifting reward >= 10 steps)       105  20.5%
+   lifted > 0.245 but no 10-step hold         130  25.4%
+     came back down with the hand              68  13.3%   (not traced further)
+     slipped out, hand stayed up               34   6.6%
+     lifted in the last 15 steps (time-out)    22   4.3%
+     other                                      6   1.2%
+   partial: gear rose 0.5-2 cm up the axle,   212  41.4%   max gz median 0.210, q90 0.219
+     then fell back
+   gear never moved, fingers closed on it      65  12.7%
+   never reached the gear                       0   0.0%
+   -> approach is fine; 54% of episodes never get the gear off the axle; another 25% lose it after.
+   Per grasp attempt (close on the gear -> reopen, 2079 attempts): 12% lift it at a good height (min EE z < 0.230),
+   7% at 0.230-0.240, 4% at 0.240-0.250. In failed attempts the hand rises 7-11 cm (median) while the gear stays or
+   climbs ~1 cm: the gear slides out of the fingers on the way up. The policy needs ~4 attempts per episode; successful
+   episodes lift at step 103 (median), failed lifts at 174.
+
+2. Training amount / convergence (run 2026-11-02_13-46-58_gearbase_hold5mm_ft3625)
+   action std 0.834-0.837 flat for all 750 iterations (the floor runs also sit at ~0.83: it is not a convergence signal)
+   entropy 7.84 -> 7.63, adaptive lr 8.8e-5 -> ~3e-5 (KL-limited), value loss small except one 1e3 spike at 4200.
+   lifting reward peaked at ~3975 (0.68/episode) and fell to 0.21-0.31 after 4150; sustained 20.5 (3850) -> 6.8 (4374).
+   -> more iterations with this setup made it worse, not better. Under-training is not supported by the data.
+   Note: std 0.83 x action scale 0.5 = ~0.4 rad of exploration noise per arm joint, against a ~1 cm placement tolerance
+   (sec. 4): during training almost no noisy sample achieves a clean extraction (hypothesis, not tested).
+
+3. Lift reference heights
+   gear root at rest 0.200; episode max gz is bimodal: 37.5% stop at 0.205-0.220, only 4% end between 0.220 and 0.245,
+   46% go above 0.245 -> the gear clears the axle at root ~0.220 (matches gear bottom 0.205 + axle 2 cm).
+   lift progress: 0 at 0.200, 1 at 0.250 -> the hard part (0.200-0.220) is the first 40% of the ramp; grasp_hold pays
+   from 0.205; lifting_object at 0.245 = 2.5 cm past the clearance point. The references are consistent with the
+   geometry; nothing to fix here.
+
+4. Pull physics (scripted top-down grasp at the axle, grip 0.8, 10 cm pull, 3 envs per variant; finger closing axis
+   = world x)
+   vertical pull, EE command z 0.215-0.240: 3/3 each; 0.245: 0/3 (fingers close on the top edge, fj 0.38)
+   tilted pull 15 deg toward +-y (across the finger axis): 3/3; toward +-x (along the finger axis): 0/3
+   tilted 30 or 45 deg, any direction: 0/3
+   grasp offset -1 cm in x or y: 3/3; +1 cm: 0/3; +-2 cm: 0/3
+   pull speed (10 cm in 5-50 steps) and waiting after the close (0 or 10 steps): no effect, all 3/3
+   -> with a rigid grasp, extraction needs a near-vertical pull (< 15 deg, stricter along the finger axis) and the
+   grasp within ~1 cm of the axle. The floor gear is free, so off-centre grabs and fast swings work there.
+   Policy (per attempt, EE vs axle at its lowest point): only 5-9% of attempts within 1 cm, 18-25% within 2 cm.
+   Its measured pull tilt (36-65 deg) does not separate lifted from failed attempts; the EE frame lags and the wrist
+   rotates, and video seed 7 shows the policy sometimes rocks the gear off tilted. So the policy uses a looser,
+   lucky strategy than the clean vertical pull; the tolerance numbers apply to the rigid scripted grasp.
+
+Summary: GearBase is a precision task (1 cm centring, vertical pull) and the floor-derived policy is imprecise; the
+  reward check is no longer the problem (sec. 3, exploit closed), and more iterations of the same recipe degrade it
+  (sec. 2). Options, not implemented: (a) present 19.6% as "in progress"; (b) a precision-oriented change, e.g.
+  reward centring the EE over the axle before closing and/or lower exploration noise for this fine-tune;
+  (c) more training only together with (b), not alone.

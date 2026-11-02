@@ -46,5 +46,7 @@ gym.register(
     kwargs={
         "env_cfg_entry_point": f"{__name__}.joint_pos_env_cfg:UR5ShelfRetrievalPregraspGearBaseEnvCfg",
         "rsl_rl_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerCfg",
+        # precision fine-tune (std <= 0.5, entropy 0.001): train.py --agent rsl_rl_precision_cfg_entry_point
+        "rsl_rl_precision_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerPrecisionCfg",
     },
 )

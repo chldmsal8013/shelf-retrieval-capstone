@@ -380,6 +380,30 @@ def object_grasped_and_raised(
     return (grasped & raised).float()
 
 
+def ee_axle_centering(
+    env: ManagerBasedRLEnv,
+    target_xy: tuple[float, float],
+    std: float,
+    max_ee_z: float,
+    max_object_z: float,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """1 - tanh(xy distance of the EE from target_xy / std), while the EE is low (z < max_ee_z) and the object is
+    still on the axle (z < max_object_z); 0 otherwise. Positions are relative to the env origin.
+
+    For the gear seated on an axle: extraction only works with the grasp centred within ~1 cm
+    (experiments/2026-11-02_gearbase_gap_analysis.txt). Not gated on the fingers, so closing is not discouraged.
+    """
+    obj = env.scene[object_cfg.name]
+    ee = env.scene[ee_frame_cfg.name]
+    org = env.scene.env_origins
+    ee_pos = ee.data.target_pos_w[:, 0, :] - org
+    d = torch.norm(ee_pos[:, :2] - torch.tensor(target_xy, device=env.device), dim=1)
+    active = (ee_pos[:, 2] < max_ee_z) & (obj.data.root_pos_w[:, 2] - org[:, 2] < max_object_z)
+    return active.float() * (1.0 - torch.tanh(d / std))
+
+
 def object_grasp_lift_progress(
     env: ManagerBasedRLEnv,
     rest_height: float,

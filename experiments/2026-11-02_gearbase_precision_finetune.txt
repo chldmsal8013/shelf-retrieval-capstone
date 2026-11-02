@@ -1,0 +1,61 @@
+2026-11-02  GearBase precision fine-tune from model_3850: centring shaping + less exploration noise
+=====================================================================================
+Motivation: experiments/2026-11-02_gearbase_gap_analysis.txt (extraction needs ~1 cm centring + near-vertical pull).
+
+Changes (GearBase only; floor task untouched)
+  1. Centring shaping (mdp/rewards.py ee_axle_centering; GearBase cfg rewards.axle_centering, weight 0.2):
+     1 - tanh(|EE_xy - target| / 0.02) while EE z < 0.27 and gear z < 0.215 (still on the axle). Not gated on the
+     fingers, so closing is not discouraged. Max 0.2/step vs grasp_hold 3 and lifting 15.
+     target (0.7452, -0.0025) = centre of the scripted extraction window, measured with
+     experiments/analysis/pull_physics.py --set offsets (2 envs per 5 mm cell, offsets from the gear centre 0.7502, 0):
+       success for dx -10..0 mm and dy -10..+5 mm (dy -15 partial); dx +5 or -15 mm and dy -20 mm fail.
+  2. Exploration noise (agents/rsl_rl_ppo_cfg.py PPORunnerPrecisionCfg, gym entry rsl_rl_precision_cfg_entry_point,
+     train.py --agent rsl_rl_precision_cfg_entry_point):
+     before: entropy_coef 0.005, std per action dim of model_3850 [0.57 0.66 0.86 0.73 1.07 1.67 0.28] (mean 0.834)
+     now:    entropy_coef 0.001, std clamped to <= 0.5 via rsl_rl GaussianDistribution std_range (mean std 0.467).
+     Isaac Lab's GaussianDistributionCfg has no std_range field, so it is added in CappedGaussianDistributionCfg.
+
+Smoke: 50 iter from 3850 (logs/.../2026-11-02_17-57-12_gearbase_precision_smoke): no errors (the usual
+  "cannot create a joint between static bodies" GearBase message only), value loss max 9, std 0.467,
+  params checked (std_range, entropy 0.001, axle_centering, action_rate -0.005, 256 envs).
+  axle_centering episode reward 0.005 -> 0.009 (lifting 0.74: not dominant).
+  centring per grasp attempt (experiments/analysis/an16_precision_monitor.py, seed 42, 512 eps):
+    3850: median 3.8 cm, <1 cm 4.5%, <2 cm 18.6%, sus10 20.5
+    3899: median 3.8 cm, <1 cm 6.5%, <2 cm 21.0%, sus10 20.8
+
+Main run: logs/rsl_rl/shelf_retrieval_ur5/2026-11-02_18-03-39_gearbase_precision_ft3850 (console /tmp/gearbase_precision_ft3850.log)
+  python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-GearBase-V0 --agent rsl_rl_precision_cfg_entry_point \
+    --headless --num_envs 256 --resume --load_run 2026-11-02_13-46-58_gearbase_hold5mm_ft3625 --checkpoint model_3850.pt \
+    --max_iterations 500 --run_name gearbase_precision_ft3850 env.rewards.action_rate.weight=-0.005 agent.save_interval=25
+  Completed 3850 -> 4349. Monitor ran (checked "MONITOR OK" + a valid window line before leaving it): no alarm.
+  training windows: lifting 0.47-1.08 (previous run 0.40-0.68), lift/hold 2.9-3.8 (no fake grip), std 0.467 -> 0.457,
+    value loss mostly < 32, spikes 328 (4125-4149) and 639 (4325-4349), no inf/nan.
+  checkpoint evals (seed 42, 512 eps; precision/monitor_evals.txt):
+    ck    lifted  sus10  centring med  <1cm  <2cm   check  paid
+    3900   44.3   20.7    3.8 cm        5.7  20.6    25.3  11.6
+    3950   37.2   17.0    5.0           5.6  17.3    24.1   8.6
+    4000   28.3   13.9    5.8           3.9  13.1    18.5   7.2   <- dip (one eval < 15%, not two in a row)
+    4050   32.0   15.6    4.9           5.1  17.9    23.3   8.5
+    4100   34.1   20.1    3.5           8.1  26.7    34.1  10.4
+    4150   44.1   23.7    3.4           8.8  26.4    36.6  12.6
+    4200   45.1   21.6    4.1           7.1  21.9    33.2  12.7
+    4250   42.3   21.2    4.3           6.0  20.3    27.6  10.7
+    4300   44.9   22.1    4.0           6.7  21.1    25.5  11.1
+
+Confirm (sus10 %; seed 42 512 eps, seed 7 1024, seed 13 2048; experiments/gearbase/precision/seed*/)
+          s42    s7    s13   pooled (~3610 eps)          seeds 7+13 only     lifted  momentary
+  3850   20.5  20.4  18.9   19.6 +- 0.7                 19.4 +- 0.7         44.7    41.1
+  4150   23.7  22.0  21.5   22.0 +- 0.7                 21.7 +- 0.7         42.8    40.2
+  4300   22.1  21.8  22.7   22.4 +- 0.7                 22.4 +- 0.7         44.3    41.9
+  4349   22.6  23.7  22.9   23.1 +- 0.7                 23.1 +- 0.8         48.7    45.6
+  4349 vs 3850: +3.5 pp (difference SE ~1.0, z ~3.5); same on the seeds not used to pick either checkpoint.
+
+Reading
+  - Better and stable: all three seeds agree, the last checkpoint is the best, no late collapse this time.
+  - The centring itself improved only a little (<1 cm 4.5% -> 6-9%, median 3.8 -> 3.4-4.3 cm), so much of the gain
+    is probably from the lower noise; the two changes were applied together and are not separated.
+  - Candidate: model_4349 (23.1%). Decision left to the user.
+
+Final: model_4349 confirmed (user). Videos (final_videos/, same camera): gearbase_FINAL_model4349_23.1pct_seed13.mp4,
+  gearbase_ONESHOT_model4349_seed157.mp4. 200 recorded episodes (seeds 1-200, an14): one-shot 1 | success after
+  fumbling 15 | lifted then dropped 78 | never lifted 106.
