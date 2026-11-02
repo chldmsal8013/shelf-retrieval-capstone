@@ -259,3 +259,16 @@ class UR5ShelfRetrievalPregraspGearBaseEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg)
         self.events.reset_object_position.params["pose_range"] = {
             "x": (0.0, 0.0), "y": (0.0, 0.0), "z": (0.0, 0.0), "yaw": (0.0, 0.0)
         }
+
+        # lift progress starts at the gear's rest height on the axle (spawned at 0.2025, settles to 0.200 within
+        # the first step), not the floor-gear 0.195 that paid ~15% of the progress reward for just holding it
+        self.rewards.grasp_lift_progress.params["rest_height"] = 0.200
+
+        # grasp_hold only once the gear has moved >= 5 mm up the axle: pinching/wedging a gear that stays on the
+        # axle passed the plain grasp check and was farmed (experiments/2026-11-02_gearbase_v21_scratch.txt)
+        self.rewards.grasp_hold = RewTerm(
+            func=mdp.object_grasped_and_raised,
+            weight=3.0,
+            params={"rest_height": 0.200, "min_rise": 0.005,
+                    "finger_cfg": SceneEntityCfg("robot", joint_names=["finger_joint"])},
+        )

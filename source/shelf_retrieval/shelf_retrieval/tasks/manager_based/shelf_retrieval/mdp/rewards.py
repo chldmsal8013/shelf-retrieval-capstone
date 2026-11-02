@@ -361,6 +361,25 @@ def object_lifted_and_grasped(
     return _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg, minimal_height=minimal_height).float()
 
 
+def object_grasped_and_raised(
+    env: ManagerBasedRLEnv,
+    rest_height: float,
+    min_rise: float,
+    finger_cfg: SceneEntityCfg,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """1 while held (same check as object_grasped) AND the object is at least min_rise above rest_height.
+
+    For the gear seated on an axle: fingers pinching or wedged against a gear that stays on the axle pass the
+    plain grasp check, so grasp_hold paid for a fake grip. A gear that is really held moves up with the hand.
+    """
+    obj = env.scene[object_cfg.name]
+    grasped = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    raised = obj.data.root_pos_w[:, 2] > rest_height + min_rise
+    return (grasped & raised).float()
+
+
 def object_grasp_lift_progress(
     env: ManagerBasedRLEnv,
     rest_height: float,

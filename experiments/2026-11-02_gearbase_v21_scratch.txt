@@ -1,0 +1,151 @@
+2026-11-02  GearBase (gear seated on an axle) retry from scratch with all floor-task fixes
+=====================================================================================
+Task: Isaac-ShelfRetrieval-Pregrasp-GearBase-V0 (UR5ShelfRetrievalPregraspGearBaseEnvCfg)
+
+Settings: no code change was needed. The GearBase cfg inherits UR5ShelfRetrievalPregraspV2EnvCfg, so it already has
+  reward v2.1 (leaky streak), gripper damping 1.0, gripper clip (0, 0.8), robot_blowup termination +
+  joint_vel_l2_unless_blowup, 8 cm shelf walls/floor. pose_range = 0 (gear seated on the axle).
+  action_rate -0.005 passed as a hydra override (as in all fine-tunes). All verified in params/env.yaml.
+Thick walls kept: the axle is at (0.75, 0), >= 20 cm from every wall, and the floor top stays at 0.20,
+  so wall thickness does not change the physics at the axle; it still stops a flung gear from tunneling out.
+Lift threshold 0.245 fits: on the axle the gear root rests at 0.200-0.2025 (bottom 0.205, axle top ~0.225);
+  root 0.245 puts the gear bottom ~2 cm above the axle top, so "lifted" means off the axle.
+
+Previous attempt (logs/.../2026-10-09_20-30-32; damping 0.2, reward v2, no clip, no blow-up guard):
+  value loss > 1e3 in 85% of iterations from iteration 36 on, lifting reward ~0 for all 1000 iterations.
+
+Smoke: 50 iter (logs/.../2026-11-02_01-51-05_gearbase_smoke): no errors, value loss max 0.11, 0 blow-up resets.
+
+Main run: logs/rsl_rl/shelf_retrieval_ur5/2026-11-02_01-54-51_gearbase_v21_scratch (console /tmp/gearbase_v21_scratch.log)
+  python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-GearBase-V0 --headless --num_envs 256 \
+    --max_iterations 1500 --run_name gearbase_v21_scratch env.rewards.action_rate.weight=-0.005 agent.save_interval=50
+
+1. Stability: completed 0 -> 1499, NO divergence.
+   value loss > 1e3 in 0.2% of iterations (max 2.6e3), no inf/NaN, lr floor 10.9%, std 0.93 -> 0.51.
+   robot_blowup reset ~0.4% of episodes (fired in 865/1500 iterations) -> the guard is doing real work here.
+   collisionStackSize overflow: 771 messages in one burst, iterations 1225-1249 only ("contacts dropped");
+     the run recovered (same window as the single value-loss spike).
+
+2. Learning: FAILED to learn lifting.
+   lifting reward per 100 iterations: 0.000-0.006 throughout; grasp_hold 1.95 -> 2.86 (max 3.0).
+   eval model_1499 (seed 42, 512 eps): lifted 0.4% | momentary 0.4% | sustained 0.0%   (eval_model1499_seed42.txt)
+   (floor task for comparison: lifting reward started rising ~iteration 400-600 from scratch)
+
+3. Why: the policy farms grasp_hold with a fake grip (reward exploit), not a physics problem.
+   - The v2.1 grasp check is "finger 0.30-0.70 and dist < 0.10" with no requirement that the gear is held.
+   - model_400: finger TARGET ~0.07 (open) but finger ANGLE 0.54 -> fingers wedged against gear/axle from
+     the side, wrist_2 at -0.24 rad (reset pose -1.571). Passes the check in 96% of steps.
+   - model_1499: finger target 0.80, angle 0.50, wrist_2 at 0.03 rad; check passes in 87% of steps.
+   - Hand-over test (scripts/test_gearbase_pull.py, 32 envs): run the policy 60 steps, then grip 0.8 and pull
+     the EE straight up 10 cm with IK. model_400 and model_1499: gear stays at 0.200 in 32/32 envs, fingers close
+     to 0.80 on nothing -> the policy was never holding the gear.
+   - Physics check, same script --scripted: straight top-down descent from the reset pose to the gear centre,
+     close to 0.8, pull up 10 cm: EE z 0.215/0.225/0.235 -> 12/12 envs lifted the gear off the axle
+     (end z 0.258-0.275, finger 0.56); EE z 0.245 too high -> 0/4. A top-down grasp CAN pull it off.
+   - This wedged-finger pose is likely the "fingers stuck near the axle in a strange pose" of the 10-09 attempt;
+     with the blow-up guard it no longer diverges, but it is still the attractor.
+
+4. Zero-shot floor policy (ft_thick_blowguard_actrate5e-3/model_3625, no GearBase training, seed 42, 512 eps):
+   lifted 21.5% | momentary 20.7% | sustained 10.2%   (eval_floor3625_zeroshot_seed42.txt)
+   -> the floor policy's top-down grasp already pulls the gear off the axle sometimes; far better than 1500
+      iterations from scratch.
+
+Recommendations (not implemented):
+  1. Warm-start: fine-tune model_3625 on GearBase (--resume, 256 envs, action_rate -0.005) instead of scratch.
+     Starts at 10% sustained with the right grasp habit. Highest confidence.
+  2. Tighten what grasp_hold pays for, at least on GearBase: e.g. require the finger to be stopped by the gear
+     with the gripper commanded closed (target - angle > margin), and/or pay grasp_hold only once the gear
+     moves up with the hand. Without it, a scratch run keeps falling into the wedge pose.
+  3. Minor: grasp_lift_progress rest_height is 0.195 (floor); the gear rests at 0.200-0.2025 on the axle,
+     so ~15% of the progress reward is paid for nothing. Set it to the axle rest height for GearBase.
+
+Files: experiments/gearbase/ (evals, action logs, pull-test logs), scripts/test_gearbase_pull.py
+
+
+=====================================================================================
+Warm-start from the floor policy model_3625 (same day) -- STOPPED: fake-grip pattern returned
+=====================================================================================
+Change: GearBase grasp_lift_progress rest_height 0.195 -> 0.200 (joint_pos_env_cfg.py, GearBase cfg only).
+  The gear spawns at 0.2025 and settles to 0.200 within the first step (median 0.2001 over steps 5-20).
+
+Smoke: 50 iter from model_3625 (logs/.../2026-11-02_07-43-13_gearbase_ft3625_smoke): no errors, no collisionStack,
+  value loss max 13.1; params: rest_height 0.2, action_rate -0.005, 256 envs, save_interval 25, robot_blowup.
+
+Main run: logs/rsl_rl/shelf_retrieval_ur5/2026-11-02_07-47-22_gearbase_ft3625 (console /tmp/gearbase_ft3625.log)
+  python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-GearBase-V0 --headless --num_envs 256 \
+    --resume --load_run 2026-11-01_19-59-17_ft_thick_blowguard_actrate5e-3 --checkpoint model_3625.pt \
+    --max_iterations 750 --run_name gearbase_ft3625 env.rewards.action_rate.weight=-0.005 agent.save_interval=25
+  Monitor: lift/hold = lifting_object / grasp_hold episode reward (floor policy at the end of its training: ~3.9;
+    GearBase scratch fake grip: 0.00). Alarm = hold >= 1.5 and lift/hold < 0.3 for two 25-iteration windows.
+
+  window      lift   hold   lift/hold
+  3625-3649   0.358  0.47   0.76
+  3650-3674   0.409  0.68   0.60
+  3675-3699   0.360  0.89   0.40
+  3700-3724   0.280  1.32   0.21
+  3725-3749   0.138  1.63   0.08
+  Stopped by hand at iteration ~3746 (SIGINT; last checkpoint model_3750). No divergence (value loss max 22).
+
+Sweep (seed 42, 512 eps, GearBase): experiments/gearbase/ft3625_sweep/
+            lifted  momentary  sus10
+  3625 (no training)  21.5  20.7  10.2
+  3650     26.5    24.4    9.9
+  3675     24.6    22.5    7.8
+  3700     22.5    18.9    5.9
+  3725     15.6    14.8    4.3
+  3750     10.5     8.8    3.5
+  -> sustained grasp falls monotonically from the first checkpoint; nothing beats the untrained 3625 (10.2%).
+
+Fake grip confirmed on model_3750:
+  grasp check (finger 0.30-0.70, dist < 0.10) passes on 80% of steps; finger target 0.64 vs angle 0.48 (contact).
+  Hand-over pull test (scripts/test_gearbase_pull.py): 18/32 envs "gripping" -> 0/18 lift the gear; fingers close
+    to 0.80 on nothing when the EE rises.
+  This time the wrist is normal (wrist_2 -1.67, reset -1.571), but the EE stops at z ~0.249: the scripted top-down
+    test lifted the gear only with the EE at 0.215-0.235 and failed at 0.245. The policy pinches the top of the gear
+    from too high, which passes the grasp check and earns grasp_hold without a lift.
+
+Conclusion: the warm start does not avoid the exploit; within ~100 iterations PPO moves from real lifts to the
+  fake grip because grasp_hold (3/step) is paid immediately while a real lift off the axle is rare.
+  The grasp check needs to be strengthened before any further GearBase training (recommendation 2).
+
+
+=====================================================================================
+Stricter grasp_hold (GearBase only) + warm start from model_3625 again (same day)
+=====================================================================================
+Change: mdp/rewards.py object_grasped_and_raised = the plain v2.1 grasp check (_gear_grasped, unchanged) AND
+  gear z > rest_height + min_rise. GearBase cfg: grasp_hold uses it with rest_height 0.200, min_rise 0.005,
+  weight 3 (unchanged). Floor task untouched (_gear_grasped / object_grasped / grasp_hold unchanged).
+
+Check on fake-grip states (scripts/test_gearbase_pull.py now logs both checks; 32 envs, hand-over at step 60/100):
+                     plain check passes at hand-over   not lifted by the pull: new grasp_hold   lifted: new grasp_hold
+  model_3750 tp60        26/32                          26 envs, 0.00 (old 1.00)                  -
+  model_3750 tp100       25/32                          25 envs, 0.04 (old 1.00)                  -
+  model_3625 tp60/100    6/32, 8/32                     0.00 / 0.00                               1 env: 1.00
+  Over the policy phase on model_3750 the plain check passed 51-63% of steps, the new grasp_hold 0.8-1.2%.
+
+Smoke: 50 iter (logs/.../2026-11-02_13-42-50_gearbase_hold5mm_smoke): no errors, no collisionStack; params checked.
+  lift/hold 2.92, 3.54 (previous grasp_hold: 0.76, 0.60); lifting 0.25 -> 0.78 (previous 0.36 -> 0.41).
+
+Main run: logs/rsl_rl/shelf_retrieval_ur5/2026-11-02_13-46-58_gearbase_hold5mm_ft3625 (console /tmp/gearbase_hold5mm_ft3625.log)
+  same command as the first warm start, --max_iterations 750 --run_name gearbase_hold5mm_ft3625. Completed 3625 -> 4374.
+  MONITOR FAILURE: the alarm script looked up the run dir before it existed and the mid-run eval loop could not
+  execute its helper, so neither ran; training was not watched live. Post-hoc windows (lift = lifting_object):
+    3625-3649 lift 0.25 hold 0.08 lift/hold 2.9 | 3650-3674 0.78 0.22 3.5 | 3850-3874 0.58 0.16 3.6
+    3975-3999 0.68 0.23 3.0 (peak) | 4150-4174 0.40 0.16 2.5 | 4250-4299 0.21-0.23 0.12-0.13 1.7 | 4350-4374 0.31 0.15 2.0
+  grasp_hold never rose (0.08-0.23): the fake grip no longer pays. But lifting falls from ~4150 on; the planned alarm
+  (lift < 0.25 or lift/hold < 1.0 for two windows) would have stopped the run at ~4300.
+  No divergence: no inf/nan, 0 collisionStack, value loss > 100 in 1 window (max 1.0e3 at 4200-4224).
+
+Sweep (seed 42, 512 eps): experiments/gearbase/hold5mm_sweep/      lifted / sus10
+  3650 32.8/17.8  3700 36.5/14.2  3750 42.0/15.4  3800 41.0/15.1  3850 45.9/20.5  3900 44.3/19.9  3950 35.7/16.6
+  3975 41.9/22.6  4000 45.9/22.0  4050 33.2/14.6  4100 35.6/13.4  4150 41.4/14.1  4200 26.6/8.2  4250 30.3/8.8
+  4300 31.6/8.0   4374 19.5/6.8
+Confirm, seed 7 (1024 eps): experiments/gearbase/hold5mm_seed7/   3625 22.0/9.9  3850 45.7/20.4  3975 38.1/19.1  4000 43.0/19.0
+Pooled sus10 (~1540 eps, SE ~1.0): 3625 10.0 | 3850 20.5 | 3975 20.3 | 4000 20.0  -> 3850-4000 tie, ~2x the start.
+  The first warm start (old grasp_hold) peaked at 9.9 and fell to 3.5.
+Pull test model_3975: plain check passes at hand-over 9/32 and 11/32; not lifted -> new grasp_hold 0.00;
+  lifted -> 1.00 / 0.67. The policy still often sits in pinch poses (plain check ~35% of steps), but they are unpaid.
+
+Conclusion: the stricter grasp_hold removes the exploit; GearBase sustained grasp 10.0% -> ~20.5% (3850-4000).
+  Training past ~4150 lowers lifting again (cause not traced; not the hold exploit, grasp_hold stays low).
+  Candidate: model_3850 (earliest of the tied three, highest lifted rate on both seeds).
