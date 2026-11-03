@@ -393,7 +393,8 @@ def ee_axle_centering(
     still on the axle (z < max_object_z); 0 otherwise. Positions are relative to the env origin.
 
     For the gear seated on an axle: extraction only works with the grasp centred within ~1 cm
-    (experiments/2026-11-02_gearbase_gap_analysis.txt). Not gated on the fingers, so closing is not discouraged.
+    (experiments/2026-11-02_gearbase_gap_analysis.txt). Not used: removed from GearBase after an ablation
+    (experiments/2026-11-02_gearbase_precision_finetune.txt). Not gated on the fingers, so closing is not discouraged.
     """
     obj = env.scene[object_cfg.name]
     ee = env.scene[ee_frame_cfg.name]

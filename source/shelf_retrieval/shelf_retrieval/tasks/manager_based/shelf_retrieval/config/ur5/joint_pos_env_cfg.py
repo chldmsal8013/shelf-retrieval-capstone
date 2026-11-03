@@ -273,12 +273,6 @@ class UR5ShelfRetrievalPregraspGearBaseEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg)
                     "finger_cfg": SceneEntityCfg("robot", joint_names=["finger_joint"])},
         )
 
-        # small shaping term: EE centred over the axle while it is low and the gear is still on the axle.
-        # target = centre of the window where a scripted vertical pull extracts the gear (x -10..0 mm, y -10..+5 mm
-        # from the gear centre 0.7502, 0; experiments/analysis/pull_physics.py --set offsets).
-        # max 0.2/step, vs grasp_hold 3 and lifting 15, so it cannot outweigh holding/lifting the gear.
-        self.rewards.axle_centering = RewTerm(
-            func=mdp.ee_axle_centering,
-            weight=0.2,
-            params={"target_xy": (0.7452, -0.0025), "std": 0.02, "max_ee_z": 0.27, "max_object_z": 0.215},
-        )
+        # no axle-centring shaping term: tried (mdp.ee_axle_centering, weight 0.2) and removed after an ablation showed
+        # the gain came from the lower exploration noise alone (noise only 26.2% vs noise + centring 23.1% sustained;
+        # experiments/2026-11-02_gearbase_precision_finetune.txt)

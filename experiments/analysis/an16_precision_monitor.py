@@ -14,7 +14,7 @@ import torch
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from an13_oneshot import episodes, runs  # noqa: E402
 
-TARGET = (0.7452, -0.0025)  # = GearBase axle_centering target_xy
+TARGET = (0.7452, -0.0025)  # centre of the scripted-pull extraction window (pull_physics.py --set offsets)
 
 
 def summary(p):

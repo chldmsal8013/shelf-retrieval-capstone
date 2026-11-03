@@ -59,3 +59,47 @@ Reading
 Final: model_4349 confirmed (user). Videos (final_videos/, same camera): gearbase_FINAL_model4349_23.1pct_seed13.mp4,
   gearbase_ONESHOT_model4349_seed157.mp4. 200 recorded episodes (seeds 1-200, an14): one-shot 1 | success after
   fumbling 15 | lifted then dropped 78 | never lifted 106.
+
+
+=====================================================================================
+11-02/03  (a) 500 more iterations from model_4349   (b) ablation: noise cut only, from model_3850
+=====================================================================================
+(a) logs/.../2026-11-02_21-45-11_gearbase_precision_ft4349, same recipe, 4349 -> 4848. No alarm, no divergence
+    (lifting 0.48-1.06 per window, lift/hold 2.5-3.1, std 0.456 -> 0.446, value loss max 43.8).
+    MONITOR BUG: the checkpoint-eval branch selected (ck - 4349) % 50 == 0, but checkpoints are saved at multiples of 25
+    (4375, 4400, ...), so no mid-run eval ran; it failed silently. Fixed to ck % 50 == 0 for (b) and verified the first
+    eval (3900) ran.
+    sweep seed 42 (512 eps, gearbase_precision_ft4349/sweep42/): 4400 20.6 | 4450 20.0 | 4500 23.3 | 4550 20.1 | 4600 16.7
+      | 4650 16.9 | 4700 20.8 | 4750 22.8 | 4800 21.1 | 4848 21.6
+    confirm (s42 / s7 / s13, pooled ~3610):  4349 22.6/23.7/22.9 = 23.1 | 4500 23.3/20.1/20.8 = 21.0 | 4750 22.8/18.2/20.8 = 20.3
+    -> more training of the same recipe does not help (plateau / slightly worse). model_4349 stays the best of this line.
+
+(b) logs/.../2026-11-02_22-25-02_gearbase_noiseonly_ft3850: same as the 3850 -> 4349 run but env.rewards.axle_centering.weight=0
+    (std <= 0.5, entropy 0.001 kept). No alarm, no divergence.
+    monitor evals seed 42 (gearbase_noiseonly_ft3850/monitor_evals.txt):
+      ck    lifted sus10  centring med  <1cm  <2cm
+      3900  37.5   16.5   4.0 cm        5.5   18.9
+      4000  42.5   19.0   4.1           6.1   20.2
+      4100  54.6   24.0   3.3           7.4   25.5
+      4200  53.8   26.9   3.8           5.9   22.3
+      4250  49.6   25.1   3.0           7.8   27.7
+      4300  45.0   24.5   3.3           7.5   26.3
+    confirm (s42 / s7 / s13, pooled ~3610):
+                                         sus10                     pooled   lifted  momentary
+      noise only        model_4200   26.9 / 25.1 / 25.8           25.7     52.6    49.3
+      noise only        model_4250   25.1 / 26.9 / 25.5           25.8     51.0    48.7
+      noise only        model_4349   25.8 / 26.3 / 26.2           26.2     53.1    50.5
+      noise + centring  model_4349   22.6 / 23.7 / 22.9           23.1     48.7    45.6
+    -> same iterations, noise cut alone is 3.1 pp better (difference SE ~1.0). The centring reward did not help, and
+       probably cost a little; the centring metric improved about as much without it (<1 cm ~7.5%).
+       The whole G6 gain came from the exploration-noise cut. Caveat: one training run per variant (run-to-run RL
+       variance not measured).
+    Candidate: noise-only model_4349 (26.2%). Decision left to the user.
+
+Final: noise-only model_4349 confirmed (user, 11-03). The axle_centering term is removed from the GearBase config
+  (mdp.ee_axle_centering kept in rewards.py, unused); the run trained with its weight at 0, so the config matches.
+  Lesson: a shaping reward does not always help. It was credited for the G6 gain only because it went in together
+  with the noise cut; turning it off showed the noise cut alone did better.
+  Videos (final_videos/): gearbase_FINAL_noiseonly_model4349_26.2pct_seed39.mp4,
+  gearbase_ONESHOT_noiseonly_model4349_seed111.mp4. 200 recorded episodes (seeds 1-200, an14): one-shot 3 | success
+  after fumbling 25 | lifted then dropped 71 | never lifted 101 (G6 model_4349: 1 | 15 | 78 | 106).

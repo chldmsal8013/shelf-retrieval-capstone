@@ -81,7 +81,10 @@ Under the final code (with robot_blowup), model_3249 measures 83.1%, so the fine
 - **Check the simulation before blaming the policy.** A third of the remaining gap was the gear tunneling through thin kinematic walls, not a policy problem (step 15-16).
 - **An environment fix can open a new failure mode.** Thick walls removed tunneling but let the fingers wedge in a corner; training then needs a guard that resets exploded envs and keeps their reward out of PPO (step 17-18).
 - **A grasp check must prove the object moves with the hand.** "Fingers half closed and the object close" was fine on the floor, but on the axle a pinch that never holds the gear passed it, and PPO farmed it both from scratch and from a good warm start (G1, G3). Requiring the gear to rise 5 mm closed it (G4). Test a new check with a hand-over pull: take over at the "grasped" moment, pull up, and see if the object comes along.
-- **Check that a monitor is actually running before trusting it.** In G4 the live alarm and the mid-run evals never ran, so the run went 220 iterations past its peak (lifting fell from ~4150, the last checkpoint is 6.8%). Cause: the alarm looked up the run directory with `ls` before training had created it and looped on an empty path, and the eval loop called a helper script without execute permission (`Permission denied`), with both errors hidden by `2>/dev/null` / background output. Next time: start the monitor after the run directory exists, call helpers with `bash script.sh`, and confirm the monitor's first output before leaving it.
+- **A shaping reward does not always help.** The GearBase centring reward looked like it was behind the G6 gain, but an ablation (G7) showed the noise cut alone did better (26.2% vs 23.1%), and the policy centred about as well without the reward. When two changes go in together, turn one off before giving it credit, and keep a shaping term only if the ablation shows it helps.
+- **Check that a monitor is actually running before trusting it.** In G4 the live alarm and the mid-run evals never ran, so the run went 220 iterations past its peak (lifting fell from ~4150, the last checkpoint is 6.8%). Cause: the alarm looked up the run directory with `ls` before training had created it and looped on an empty path, and the eval loop called a helper script without execute permission (`Permission denied`), with both errors hidden by `2>/dev/null` / background output. Next time: start the monitor after the run directory exists, call helpers with `bash script.sh`, and confirm the monitor's first output before leaving it. In G7(a) the mid-run evals were again silently skipped
+  (`(ck - 4349) % 50` never matched the multiple-of-25 checkpoint numbers); a correct first line is not enough, so also
+  confirm the first eval actually ran.
 
 ## Stage 2: GearBase (gear seated on an axle), 11-02
 
@@ -89,12 +92,14 @@ Task: `Isaac-ShelfRetrieval-Pregrasp-GearBase-V0`: the same shelf and robot, but
 fixed gear base and must be pulled up off it (lift threshold 0.245 = gear bottom ~2 cm above the axle top).
 Details: `2026-11-02_gearbase_v21_scratch.txt`, results in `gearbase/`.
 
-**Final result: `2026-11-02_18-03-39_gearbase_precision_ft3850/model_4349.pt`: lifted 48.7%, momentary 45.6%,
-10-step sustained 23.1% ± 0.7** (seeds 42 + 7 + 13, 3616 episodes; 23.7 / 22.9 on seeds 7 / 13).
-Up from 19.6% (model_3850) and 10.0% (floor policy without GearBase training).
-Videos: `final_videos/gearbase_FINAL_model4349_23.1pct_seed13.mp4` (typical success: one re-grasp, pulls the gear off at
-step 127 and holds it to the end), `final_videos/gearbase_ONESHOT_model4349_seed157.mp4` (pulled off on the first grasp at
-step 28). Earlier model_3850 videos are kept next to them (`gearbase_*_model3850_*`).
+**Final result: `2026-11-02_22-25-02_gearbase_noiseonly_ft3850/model_4349.pt`: lifted 53.1%, momentary 50.5%,
+10-step sustained 26.2% ± 0.7** (seeds 42 + 7 + 13, 3607 episodes; 25.8 / 26.3 / 26.2 per seed).
+Up from 19.6% (model_3850) and 10.0% (floor policy without GearBase training). Recipe: G4 grasp check + G6 lower
+exploration noise; the G6 centring reward was removed after the G7 ablation showed it did not help.
+Videos: `final_videos/gearbase_FINAL_noiseonly_model4349_26.2pct_seed39.mp4` (typical success: two re-grasps, pulls the
+gear off at step 133 and holds it to the end), `final_videos/gearbase_ONESHOT_noiseonly_model4349_seed111.mp4` (one close,
+pulled off at step 52). Earlier videos are kept next to them (`gearbase_*_model4349_*` = G6 with centring,
+`gearbase_*_model3850_*`).
 
 | # | Change | Result | Record |
 |---|---|---|---|
@@ -103,18 +108,21 @@ step 28). Earlier model_3850 videos are kept next to them (`gearbase_*_model3850
 | G3 | Warm start from 3625, same grasp check (+ lift-progress rest height 0.195 → 0.200) | **fake grip returned within ~100 iter**: lift/hold 0.76 → 0.08, sustained 9.9% → 3.5%; stopped at ~3746. Nothing beat the untrained 10.2% | `gearbase/ft3625_sweep/` |
 | G4 | **grasp_hold paid only while the gear is ≥ 5 mm above its axle rest height** (`object_grasped_and_raised`, GearBase only), warm start from 3625, 750 iter | exploit closed (grasp_hold stays low; fake-grip envs get 0.00). **model_3850: 19.6%**, about 2× the start. Training past ~4150 lowers lifting again; **model_4374 (last) 6.8%, not usable** | `gearbase/hold5mm_sweep/`, `hold5mm_seed7/`, `final_3850/`, commit 8037018 |
 | G5 | Gap analysis of model_3850 (analysis only) | Approach is fine (0% never reach the gear). 54% of episodes never get the gear off the axle (it climbs 0.5-2 cm and slides out of the fingers), 25% lose it after. Scripted physics: extraction needs the grasp within ~1 cm of the axle and a pull within 15° of vertical; the policy is within 1 cm on only ~5% of attempts. Lift reference heights match the geometry (gear clears the axle at z ~0.220). More iterations of the same recipe made it worse | `2026-11-02_gearbase_gap_analysis.txt`, `gearbase/gap_3850/` |
-| G6 | **Precision fine-tune** from 3850, 500 iter: small centring reward (EE over the extraction sweet spot while low, weight 0.2, max 1/15 of grasp_hold) + **exploration noise cut** (std clamped ≤ 0.5, mean 0.834 → 0.467; entropy 0.005 → 0.001) | **model_4349: 23.1%** pooled (+3.5pp, z ~3.5; same gain on the seeds not used for selection). Stable to the end, last checkpoint best. Centring improved only a little (<1 cm: 4.5% → 6-9%), so much of the gain is probably the lower noise (the two changes were not separated) | `2026-11-02_gearbase_precision_finetune.txt`, `gearbase/precision/` |
+| G6 | **Precision fine-tune** from 3850, 500 iter: centring reward tried (EE over the extraction sweet spot while low, weight 0.2) + **exploration noise cut** (std clamped ≤ 0.5, mean 0.834 → 0.467; entropy 0.005 → 0.001) | model_4349 (`..._precision_ft3850`): 23.1% pooled (+3.5pp). Both changes together, so the cause was unclear. **The G7 ablation showed the centring reward did not help (slightly worse), so it was removed** | `2026-11-02_gearbase_precision_finetune.txt`, `gearbase/precision/` |
+| G7 | (a) G6 recipe for 500 more iter (4349 → 4848). (b) **Ablation**: G6 from 3850 with the centring reward off (noise cut only) | (a) plateau: best 4500 21.0%, 4750 20.3% pooled, both below 23.1%. (b) **noise only model_4349: 26.2%** pooled (25.8 / 26.3 / 26.2), vs 23.1% with centring at the same iteration (+3.1pp, SE ~1.0). The centring metric improved about as much without the reward (<1 cm ~7.5%). → **final**; centring term removed from the GearBase config. One training run per variant | same file, `gearbase/gearbase_precision_ft4349/`, `gearbase/gearbase_noiseonly_ft3850/` |
 
 One-shot (recorded single-env episodes, `analysis/an14_oneshot_gearbase.py`; success = lifted and held to the end):
-model_4349, 200 episodes: 1 one-shot, 15 successes after fumbling first, 78 lifted then dropped, 106 never lifted.
-model_3850, 80 episodes: 3 one-shot, 6 after fumbling, 30 dropped, 41 never lifted. One-shots are rare for both; these
+final (noise only) model_4349, 200 episodes: 3 one-shot, 25 successes after fumbling first, 71 lifted then dropped,
+101 never lifted. G6 model_4349 (with centring), 200 episodes: 1 one-shot, 15 successes after fumbling first, 78 lifted then dropped, 106 never lifted.
+model_3850, 80 episodes: 3 one-shot, 6 after fumbling, 30 dropped, 41 never lifted. One-shots are rare for all; these
 small play samples are noisier than the eval numbers above. The floor classifier `an13` does not apply here: a gear
 spinning on the axle moves its off-centre root by cm and reads as a knock.
 
 ## Next step (left open)
 
-- **GearBase:** the policy is still imprecise (median grasp 3-4 cm from the extraction sweet spot). Training was still
-  improving at 4349, so a longer precision run is the cheapest next try; separating the two G6 changes would show which one helps.
+- **GearBase (closed at 26.2%):** the policy is still imprecise (median grasp ~3 cm from the extraction sweet spot,
+  <1 cm on ~7.5% of attempts) and more iterations plateau (G7a). Further gains would need a different idea, e.g.
+  observing the gear/axle position more precisely or a dedicated alignment phase.
 
 - **Reduce slips during the carry (priority 2 in `2026-11-01_gap_analysis_model3249.txt`):** penalize EE speed/acceleration while grasped, or cap the lifting height. 76% of slips happen in the fast lift-and-swing to the +y wall.
 
