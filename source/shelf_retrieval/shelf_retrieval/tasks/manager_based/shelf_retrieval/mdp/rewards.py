@@ -285,11 +285,17 @@ def _gear_grasp_now(
     finger_cfg: SceneEntityCfg,
     object_cfg: SceneEntityCfg,
     ee_frame_cfg: SceneEntityCfg,
-    finger_lo: float = 0.30,
+    finger_lo: float | None = None,
     finger_hi: float = 0.70,
     max_dist: float = 0.10,
 ) -> torch.Tensor:
-    """Bool mask, single step: finger partly closed and the object near the EE."""
+    """Bool mask, single step: finger partly closed and the object near the EE.
+
+    finger_lo defaults to env.cfg.grasp_finger_lo if the env cfg sets it (GearBase large: the large gear is held at a
+    smaller finger angle), else 0.30.
+    """
+    if finger_lo is None:
+        finger_lo = getattr(env.cfg, "grasp_finger_lo", 0.30)
     robot = env.scene[finger_cfg.name]
     obj = env.scene[object_cfg.name]
     ee = env.scene[ee_frame_cfg.name]

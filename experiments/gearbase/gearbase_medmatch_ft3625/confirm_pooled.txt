@@ -1,0 +1,4 @@
+X4300  30.8 / 29.0 / 31.0 | pooled N 3615 lifted 60.1 mom 59.1 sus10 30.4 +-0.8
+X4325  38.3 / 39.7 / 38.1 | pooled N 3648 lifted 68.6 mom 68.0 sus10 38.6 +-0.8
+X4350  38.8 / 36.1 / 37.4 | pooled N 3670 lifted 64.6 mom 63.6 sus10 37.2 +-0.8
+X4374  39.7 / 37.8 / 37.5 | pooled N 3637 lifted 66.1 mom 65.3 sus10 37.9 +-0.8

@@ -1,3 +1,5 @@
+import os
+
 from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets import ArticulationCfg, AssetBaseCfg, RigidObjectCfg
 from isaaclab.sensors import FrameTransformerCfg
@@ -276,3 +278,92 @@ class UR5ShelfRetrievalPregraspGearBaseEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg)
         # no axle-centring shaping term: tried (mdp.ee_axle_centering, weight 0.2) and removed after an ablation showed
         # the gain came from the lower exploration noise alone (noise only 26.2% vs noise + centring 23.1% sustained;
         # experiments/2026-11-02_gearbase_precision_finetune.txt)
+
+
+# local assets (source/shelf_retrieval/shelf_retrieval/assets), generated from the Factory USDs by scripts/make_*.py
+_ASSETS = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..", "assets")
+# Factory base with the medium/small axles flattened (scripts/make_gear_base_single_axle.py --keep large)
+LARGE_ONLY_GEAR_BASE_USD = os.path.join(_ASSETS, "factory_gear_base_large_only.usd")
+# Factory large gear with its origin moved onto its axis in xy (scripts/make_gear_centered.py --gear large)
+LARGE_GEAR_CENTERED_USD = os.path.join(_ASSETS, "factory_gear_large_centered.usd")
+
+
+@configclass
+class UR5ShelfRetrievalPregraspGearBaseLargeEnvCfg(UR5ShelfRetrievalPregraspGearBaseEnvCfg):
+    """GearBase with the LARGE gear (62 mm) instead of the medium one (42 mm); everything else as GearBase.
+
+    - Base without the medium/small axles: with all three axles the open finger lands on the empty medium axle and a
+      centred vertical grasp fails (16/44 vs 44/44 without it; experiments/2026-11-03_gearbase_large_assets.txt).
+    - Base moved back 5.05 cm (x 0.73 -> 0.7805) so the large gear centre is where the medium one was (0.7502, 0),
+      under the unchanged pre-grasp hand.
+    - Gear origin on the gear axis (centred copy of the asset). The Factory origin is 30.25 mm off the axis, on the rim;
+      rewards and observations use the origin, and a policy aiming at it pinched the rim (0% sustained, run
+      2026-11-03_16-43-01_gearbase_large_ft3625). The official examples correct this offset in code; here it is baked
+      into the asset so the reward/observation code stays the same as for the medium gear.
+    - Gear mass 26 g (medium 12 g scaled by volume).
+    - Grasp check finger lower bound lowered (large gear held at finger ~0.266 rad; medium ~0.52).
+    """
+
+    # held large gear: finger 0.261-0.266 rad in scripted grasps; 0.25 leaves ~0.01 margin (0.27 passed 0%).
+    # read by mdp.rewards._gear_grasp_now (default 0.30 when an env cfg does not set it)
+    grasp_finger_lo: float = 0.25
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.gear_base.spawn.usd_path = os.path.abspath(LARGE_ONLY_GEAR_BASE_USD)
+        self.scene.gear_base.init_state.pos = (0.7805, 0.0, 0.20)
+        self.scene.object.spawn.usd_path = os.path.abspath(LARGE_GEAR_CENTERED_USD)
+        self.scene.object.spawn.mass_props.mass = 0.026
+        # on the large axle: base x 0.7805 + large axle offset -0.03025
+        self.scene.object.init_state = RigidObjectCfg.InitialStateCfg(pos=[0.75025, 0.0, 0.2025], rot=[1, 0, 0, 0])
+
+
+# Factory medium gear with its origin moved onto its axis in xy (scripts/make_gear_centered.py --gear medium)
+MEDIUM_GEAR_CENTERED_USD = os.path.join(_ASSETS, "factory_gear_medium_centered.usd")
+
+
+@configclass
+class UR5ShelfRetrievalPregraspGearBaseCenteredEnvCfg(UR5ShelfRetrievalPregraspGearBaseEnvCfg):
+    """GearBase (medium gear) with ONLY the gear origin moved onto the gear axis; everything else unchanged.
+
+    Control for the large-gear result: the Factory medium origin is 20.25 mm off the axis (rewards and observations
+    use the origin). Same base (all three axles, x 0.73), mass 12 g, grasp check finger 0.30-0.70.
+    """
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.object.spawn.usd_path = os.path.abspath(MEDIUM_GEAR_CENTERED_USD)
+        # on the medium axle: base x 0.73 + medium axle offset +0.02025
+        self.scene.object.init_state = RigidObjectCfg.InitialStateCfg(pos=[0.75025, 0.0, 0.2025], rot=[1, 0, 0, 0])
+
+
+# Factory base with the large/small axles flattened (scripts/make_gear_base_single_axle.py --keep medium)
+MEDIUM_ONLY_GEAR_BASE_USD = os.path.join(_ASSETS, "factory_gear_base_medium_only.usd")
+
+
+@configclass
+class UR5ShelfRetrievalPregraspGearBaseCenteredMediumOnlyEnvCfg(UR5ShelfRetrievalPregraspGearBaseCenteredEnvCfg):
+    """Centred medium gear on a base with ONLY the medium axle (large/small axles flattened); otherwise unchanged.
+
+    Scripted grasp: 44/44 lifted vs 34/44 on the 3-axle base, where a finger rests on a neighbouring empty axle and
+    the hand stops ~2 cm high (experiments/2026-11-03_gearbase_large_assets.txt).
+    """
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.gear_base.spawn.usd_path = os.path.abspath(MEDIUM_ONLY_GEAR_BASE_USD)
+
+
+@configclass
+class UR5ShelfRetrievalPregraspGearBaseCenteredMediumOnlyLargeMatchEnvCfg(
+    UR5ShelfRetrievalPregraspGearBaseCenteredMediumOnlyEnvCfg
+):
+    """Medium gear in the large-gear env's conditions: centred origin, single-axle base, mass 26 g, grasp check finger
+    lower bound 0.25. The only remaining difference from the large env is the gear itself (42 vs 62 mm).
+    """
+
+    grasp_finger_lo: float = 0.25
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.object.spawn.mass_props.mass = 0.026

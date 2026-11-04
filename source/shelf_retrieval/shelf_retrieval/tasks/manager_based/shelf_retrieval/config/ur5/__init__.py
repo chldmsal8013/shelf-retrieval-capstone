@@ -50,3 +50,48 @@ gym.register(
         "rsl_rl_precision_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerPrecisionCfg",
     },
 )
+
+
+gym.register(
+    id="Isaac-ShelfRetrieval-Pregrasp-GearBase-Large-V0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.joint_pos_env_cfg:UR5ShelfRetrievalPregraspGearBaseLargeEnvCfg",
+        "rsl_rl_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerCfg",
+        "rsl_rl_precision_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerPrecisionCfg",
+    },
+)
+
+gym.register(
+    id="Isaac-ShelfRetrieval-Pregrasp-GearBase-Centered-V0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.joint_pos_env_cfg:UR5ShelfRetrievalPregraspGearBaseCenteredEnvCfg",
+        "rsl_rl_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerCfg",
+        "rsl_rl_precision_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerPrecisionCfg",
+    },
+)
+
+gym.register(
+    id="Isaac-ShelfRetrieval-Pregrasp-GearBase-Centered-MediumOnly-V0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.joint_pos_env_cfg:UR5ShelfRetrievalPregraspGearBaseCenteredMediumOnlyEnvCfg",
+        "rsl_rl_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerCfg",
+        "rsl_rl_precision_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerPrecisionCfg",
+    },
+)
+
+gym.register(
+    id="Isaac-ShelfRetrieval-Pregrasp-GearBase-Centered-MediumOnly-LargeMatch-V0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.joint_pos_env_cfg:UR5ShelfRetrievalPregraspGearBaseCenteredMediumOnlyLargeMatchEnvCfg",
+        "rsl_rl_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerCfg",
+        "rsl_rl_precision_cfg_entry_point": "shelf_retrieval.tasks.manager_based.shelf_retrieval.agents.rsl_rl_ppo_cfg:PPORunnerPrecisionCfg",
+    },
+)

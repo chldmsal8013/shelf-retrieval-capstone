@@ -1,0 +1,269 @@
+=====================================================================================
+11-03  Large gear for GearBase: assets, size, origin offset (survey only, no env change)
+=====================================================================================
+Scripts (scratchpad, not in repo): probe_gear_assets.py (USD listing + bbox), probe_large_settle.py (axles + settle
+test in the GearBase env with the object swapped in memory), pull_physics_gear.py (= analysis/pull_physics.py +
+--gear large, --set basic).
+
+1. Assets: ISAACLAB_NUCLEUS_DIR/Factory
+   (= https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/IsaacLab/Factory)
+     factory_gear_large.usd   (1.03 MB)   factory_gear_medium.usd (current)   factory_gear_small.usd
+     factory_gear_base.usd    (current)   -- there is no separate large base: ONE base (150 x 75 mm plate) carries
+                                             all three axles.
+   Axles on factory_gear_base.usd (base frame, from collision mesh points above the plate):
+     large  x -30.25 mm | medium x +20.25 mm | small x +50.75 mm ; y 0, dia 9.5 mm, plate top z 0.005, axle top 0.025.
+
+2. Size (all three gears: hole dia 10 mm, thickness 25 mm, z 0.005..0.030 in their own frame)
+     gear     tip dia   tooth-root dia   2F-85 open 85 mm -> clearance
+     small    22.0 mm   17.5 mm          63 mm
+     medium   42.0 mm   37.5 mm          43 mm (21.5 mm per side)
+     large    62.0 mm   57.5 mm          23 mm (11.5 mm per side)
+   -> fits in the gripper. Scripted top-down grasp + vertical pull (2 reps each, EE target = gear centre + offset):
+        variant           large: lifted  fj@close | medium: lifted  fj@close
+        z 0.215 centre      0/2   0.78   |   2/2   0.56
+        z 0.225 centre      0/2   0.81   |   2/2   0.56
+        z 0.235 centre      2/2   0.49   |   2/2   0.56
+        dx -10 mm           2/2   0.27   |   2/2   0.56
+        dx  -5 mm           1/2   0.55   |   2/2   0.56
+        dx  +5 / +10 mm     0/2   0.8    |   0/2   0.32
+        dy -10 mm           2/2   0.27   |   2/2   0.56
+        dy  -5 / +5 mm      0/2   0.8    |   2/2   0.56
+        dy +10 mm           1/2   0.66   |   0/2   0.32
+      (closing axis = world -x (-0.99, 0.15, 0).)
+   -> graspable, and it comes off the axle when grasped, but the working set is small and scattered; the failed
+      large cases stop the hand ~0.5 cm higher (EE 0.262 vs 0.253-0.239) and close fully on nothing (fj ~0.8).
+      Likely cause (not verified): the open finger on the +x side lands on the empty medium axle (finger at
+      ~+12 mm, medium axle +15.5..+25 mm in base frame).
+      Successful large grasps close at fj 0.27-0.49; the v2.1 grasp check needs fj 0.30-0.70, so part of the real
+      large grasps would not count.
+
+3. Origin offset (gear origin -> bbox centre, own frame)
+     large  (-30.3, 0, +17.5) mm | medium (+20.3, 0, +17.5) mm | small (+50.8, 0, +17.5) mm
+   Each gear's origin is the base origin: the bbox centre sits exactly on its own axle when the gear origin = base
+   origin (Factory convention; the current medium spawn (0.7299, 0, 0.2025) on base (0.73, 0, 0.20) is the same).
+   Settle test (GearBase env, large gear spawned at (0.73, 0, 0.2025)): root z 0.2000 after 1/50/150 steps, tilt 0.0,
+   xy drift 0.01 mm, gear centre (0.6997, 0, 0.2175) = on the large axle. Spawned 10 mm off in x it slid onto the
+   axle anyway (centre 0.6997).
+   With the base unchanged the large gear centre is at x 0.6997, 5.05 cm toward the robot from the medium gear centre
+   (0.7502) and from the current pregrasp EE (0.7499, 0, 0.300). Moving the base to x 0.7805 puts the large gear
+   centre at 0.7502 (base back edge 0.8555 < back wall 0.95).
+
+Open points for step 4: base position (move base +5.05 cm vs new pregrasp pose), grasp check finger range
+  (0.30-0.70 vs 0.27-0.49 measured), gear mass (config forces 12 g for medium; large is larger).
+
+
+=====================================================================================
+11-03  Axle interference check, large GearBase env, fine-tune from model_3625
+=====================================================================================
+Decisions (user): base x 0.7805; gear mass 26 g; grasp check finger lower bound lowered for large only.
+
+1. Is the empty medium axle the cause? Scripted grasp (pull_physics_gear.py, large gear, 4 reps x 11 variants)
+   with a base whose medium/small axles are flattened onto the plate (scripts/make_gear_base_single_axle.py --keep large ->
+   source/shelf_retrieval/shelf_retrieval/assets/factory_gear_base_large_only.usd):
+                         original base (3 axles)    large-only base
+     centre z .215/.225     0/4, 0/4                   4/4, 4/4
+     all 11 variants        16/44 lifted               44/44 lifted
+     hand stops at EE z     0.26 (fingers close on air, fj ~0.8)   0.232-0.239 (closes on the gear, fj 0.27)
+   -> confirmed: the open finger lands on the empty medium axle. The large env uses the large-only base.
+
+2. Finger angle when the large gear is held: 0.2612-0.2673 rad (close / pull / end, all envs); medium 0.32-0.52.
+   The earlier "0.27" was rounded. With lower bound 0.27 the check passed on 0% of held pull steps, with 0.25/0.26
+   on 100%. User chose 0.25.
+
+3. Env: Isaac-ShelfRetrieval-Pregrasp-GearBase-Large-V0 = UR5ShelfRetrievalPregraspGearBaseLargeEnvCfg
+   (subclass of the GearBase cfg; everything else unchanged: shelf, thick walls, reward v2.1 + grasp_hold raised
+   5 mm, damping, clip, robot_blowup):
+     gear_base usd = large-only base, pos (0.7805, 0, 0.20)
+     object usd = factory_gear_large.usd, pos (0.7805, 0, 0.2025) (origin on base origin), mass 0.026
+     grasp_finger_lo = 0.25 (cfg field read by mdp.rewards._gear_grasp_now; other envs keep 0.30)
+   Check in the env: gear rests at z 0.2000, mass 0.026; scripted grasp lifts 20/22 (dx +10 mm 0/2).
+   Note: rewards (reaching) and the observation use the gear ORIGIN. For large it is 3.03 cm behind the gear centre
+   (+x); for medium it was 2.03 cm in front (-x). The floor policy has to unlearn a ~5 cm aim offset.
+
+4. Zero-shot model_3625 on the large env (seed 42, 512 eps): lifted 0.0%, sustained 0.0% (medium: 10.0%).
+   Mean max gear z 0.2028: it never gets the gear off the axle.
+
+5. Smoke test 50 iter (logs/.../2026-11-03_16-38-40_gearbase_large_smoke): params verified in env.yaml
+   (grasp_finger_lo 0.25, mass 0.026, base 0.7805, 256 envs, action_rate -0.005); stable (value loss 26 -> 0.36,
+   blow-up resets 0.003 -> 0), first real lifts (lifting 0.02-0.03 per window).
+
+6. Fine-tune (same recipe as G4: default PPO cfg, 750 iter):
+     python scripts/rsl_rl/train.py --task Isaac-ShelfRetrieval-Pregrasp-GearBase-Large-V0 --headless --num_envs 256 \
+       --resume --load_run 2026-11-01_19-59-17_ft_thick_blowguard_actrate5e-3 --checkpoint model_3625.pt \
+       --max_iterations 750 --run_name gearbase_large_ft3625 env.rewards.action_rate.weight=-0.005 agent.save_interval=25
+   Run logs/.../2026-11-03_16-43-01_gearbase_large_ft3625. Monitor: inf/nan, fake grip (hold >= 0.3 with
+   lift/hold < 1), sus10 below half its best; evals every 50 checkpoints -> experiments/gearbase_large/.
+   First eval ran: 3650 lifted 1.0%, sus10 0.4%.
+
+   Result (evals seed 42, 512 eps, experiments/gearbase_large/gearbase_large_ft3625/monitor_evals.txt):
+     ck     3650 3700 3750 3800 3850 3900 ... 4350
+     lifted  1.0  1.0  0.4  0.8  0.4  0.0  all 0.0
+     sus10   0.4  0.4  0.2  0.2  0.2  0.0  all 0.0
+   No alarm (no fake-grip reward: grasp_hold ~0 throughout; no inf/nan). Training lifting 0.016-0.019 per window
+   at 3650-3749, then 0 from ~3800; std 0.83 -> 0.45. reaching_object 0.21 -> 0.43.
+   Monitor note: the monitor script ran inside a 30-min watch and died with it after the 3850 eval; relaunched
+   detached (nohup), 3900+ evals ran.
+   Where the hand goes (steps with the plain grasp check true while the gear is still on the axle):
+     ck     share of steps   EE x p10/50/90           dist from gear centre p50   EE z p50   finger p50
+     3650   40%              0.692 / 0.737 / 0.795    47 mm                       0.252      0.48
+     4050   94%              0.785 / 0.792 / 0.799    44 mm                       0.236      0.54
+     4350   88%              0.773 / 0.776 / 0.781    41 mm                       0.229      0.60
+   -> the policy converges to pinching the gear's BACK RIM (x ~0.78 = the gear origin 0.7805; centre 0.7502,
+      radius 31 mm) with a narrow finger opening (0.5-0.6; a full-width grasp is 0.266). That passes the plain grasp
+      check but cannot pull the gear off; grasp_hold (needs a 5 mm rise) correctly pays nothing.
+      Most likely driver: reaching_object (and the observation) use the gear origin, which for the large gear sits on
+      its rim 3 cm behind the centre. (An earlier look at 3750 found the hand at the centre; it was still spread out.)
+   Conclusion: the G4 recipe from model_3625 does not transfer to the large gear (0% vs medium 19.6%). Not a
+   gripper-width limit (scripted centred grasp 44/44): the reward points the hand at the wrong spot.
+
+
+=====================================================================================
+11-03  How the official Isaac Lab examples handle the gear origin offset (survey)
+=====================================================================================
+A. direct/factory (Franka, GearMesh): factory_tasks_cfg.GearBase has small/medium/large_gear_base_offset
+   = (+50.75, +20.25, -30.25) mm, the same axle positions we measured. Only the MEDIUM gear is the held asset; small and
+   large are "flanking gears" placed at the base pose (gear origin = base origin) and never grasped.
+   The offset is corrected explicitly in code: get_handheld_asset_relative_pose() puts the medium gear in the hand
+   at (medium_gear_base_offset[0], 0, height/2*1.1) from the fingertip; the observation frame (fixed_tip_pos_local)
+   and the success/keypoint target (factory_utils.get_target_held_base_pose / get_held_base_pose) all add
+   medium_gear_base_offset. The gear starts in the hand; grasping is not learned.
+B. manager_based/manipulation/deploy/gear_assembly (UR10e + Robotiq 2F-85/2F-140): all three gears, but different assets
+   (Isaac/Props/Factory/gear_assets/*, 1.5x scale; large: origin -45.4 mm from centre). Offsets hard-coded:
+   gear_offsets = small +76.1, medium +30.4, large -45.4 mm; grasp pose at reset by IK to
+   gear root + R(gear) * (0, offset_x, -0.19) (gear_offsets_grasp; per-gear grasp/close widths). Observation
+   gear_shaft_pos_w = base pose + gear offset. The gear starts grasped; the task is insertion.
+C. No grasp site/frame in any of these USDs: each gear is Xform -> rigid body -> visuals/collisions only
+   (checked IsaacLab/Factory and Props/Factory/gear_assets, large/medium/base).
+
+Why large fails and medium did not (geometry): with the hand at the gear origin, the open 2F-85 (half-opening 42.5 mm)
+  straddles the whole gear only if |origin offset| + radius < 42.5 mm.
+    medium: 20.3 + 21 = 41.3 mm  -> fits (1 mm margin)    large: 30.3 + 31 = 61.3 mm -> one finger lands on the gear
+  So the origin-targeted reaching reward still leads to a graspable pose for medium, not for large.
+
+
+=====================================================================================
+11-03  Large gear with its origin on its axis (offset baked into the asset), fine-tune from model_3625
+=====================================================================================
+User chose option 2: bake the origin offset into the asset instead of changing reward/observation code.
+  scripts/make_gear_centered.py --gear large -> assets/factory_gear_large_centered.usd: visual + SDF collision mesh shifted
+  +30.25 mm in x (bbox centre now (0, 0, 17.5) mm; z unchanged, so rest 0.200 / lift 0.245 keep their meaning;
+  centre of mass is auto-computed from the mesh). Large env cfg: object = centred gear at (0.75025, 0, 0.2025)
+  (= base 0.7805 + large axle -0.03025); everything else unchanged. The earlier run (origin on the rim) used the
+  previous version of this cfg (see its params/env.yaml).
+Checks: scripted grasp in the env 20/22 lifted (same as before, dx +10 mm 0/2), finger 0.261-0.266, gear origin
+  at x ~0.750 on the axle. Zero-shot model_3625 (seed 42, 512 eps): lifted 0.4%, sustained 0.2% (was 0.0%).
+  Smoke 50 iter (logs/.../2026-11-03_18-29-35_gearbase_largectr_smoke): env.yaml verified, stable.
+Fine-tune: same command as before with --run_name gearbase_largectr_ft3625
+  (logs/.../2026-11-03_18-33-39_gearbase_largectr_ft3625); monitor detached (nohup), evals -> gearbase_large/gearbase_largectr_ft3625/.
+  First eval ran: 3650 lifted 0.4%, sus10 0.0%.
+Result: lifting appeared late (~4000) and rose steeply. Evals seed 42 (512 eps): 3650 0.0 | 3750 0.4 | 4000 0.4 |
+  4050 0.0 | 4100 2.3 (lifted 25.2) | 4150 4.9 (34.6) | 4200 10.4 (53.9) | 4250 50.5 (80.1) | 4300 61.0 (68.8) | 4350 78.1 (84.0).
+  The fake-grip alarm (grasp_hold >= 0.3 with lift/hold < 1, tuned on medium where lift/hold ~2.5-3) fired at ~4200
+  while lift, hold and progress were all rising together (lifting 0.03 -> 0.37): false alarm; the monitor was
+  restarted without it (large_monitor_nofg.sh) from 4200.
+  Confirm (sus10 %; s42 512 / s7 1024 / s13 2048 eps; gearbase_largectr_ft3625/confirm_pooled.txt):
+    model_4325  73.9 / 71.5 / 74.5 = 73.6 +- 0.7   lifted 78.6
+    model_4350  76.0 / 76.2 / 75.1 = 75.6 +- 0.7   lifted 82.1
+    model_4374  83.6 / 80.5 / 83.6 = 82.7 +- 0.6   lifted 88.7   <- best (last checkpoint, still rising)
+  Origin on the rim (previous run): 0%. Medium (G4, same recipe): 19.6%.
+
+
+=====================================================================================
+11-03  Control: MEDIUM gear with its origin on its axis (only change), same recipe
+=====================================================================================
+Asset scripts/make_gear_centered.py --gear medium (mesh shifted -20.25 mm in x). Env
+  Isaac-ShelfRetrieval-Pregrasp-GearBase-Centered-V0: GearBase (3-axle base at 0.73, 12 g, finger 0.30-0.70) with
+  only the gear origin moved (gear at (0.75025, 0, 0.2025)). Scripted grasp identical to the original medium.
+Zero-shot model_3625: 8.4% sustained (original medium 10.2%).
+Run logs/.../2026-11-03_20-07-05_gearbase_medctr_ft3625 (3625 -> 4374). Evals seed 42 vs the original medium (G4):
+    ck        3650 3700 3750 3800 3850 3900 3950 4000 4050 4100 4150 4200 4250 4300 4350/4374
+    centred   14.1  8.2  7.0  8.2 13.9 11.1 14.0 16.9 18.9 17.4 13.8 19.1 18.9 20.2 16.5
+    original  17.8 14.2 15.4 15.1 20.5 19.9 16.6 22.0 14.6 13.4 14.1  8.2  8.8  8.0  6.8 (4374)
+  Confirm (gearbase_medctr_ft3625/confirm_pooled.txt):
+    model_4200 19.1 / 18.3 / 17.4 = 17.9 +- 0.6 | model_4300 20.2 / 24.3 / 20.6 = 21.6 +- 0.7 | model_4374 15.1 +- 0.6
+  -> centring the medium origin: best 21.6% vs 19.6% (+2 pp, ~2 SE); the late collapse of G4 did not happen.
+     No large jump: the origin offset was NOT what limited the medium gear (as the geometry predicts: with the hand at
+     the medium origin the open gripper still straddles the whole gear).
+
+Why then is large (82.7%) so much better than medium (~20%)? The large env also removed the neighbouring axles.
+Scripted grasp, centred medium gear, base with ONLY the medium axle (scratchpad base, large + small axles
+flattened), 4 reps x 11 variants:
+                      3-axle base (current medium env)      medium-only base
+    lifted            34/44 (dx +5, +10, dy +10 fail)       44/44
+    EE z at close     0.254-0.259 (fails 0.233-0.238)        0.236-0.237
+    finger at close   0.56 (fails 0.32)                      0.45
+  -> on the 3-axle base the hand stops ~2 cm higher: a finger is held up by a neighbouring empty axle (the open
+     gripper spans the medium centre +-42.5 mm: large axle edge at -25 mm, small axle at +46..+55 mm from the base
+     origin). The gear is then held only by its upper part; this matches the G5 finding that in 54% of medium
+     episodes the gear climbs 0.5-2 cm and slides out of the fingers.
+Conclusion so far: the dominant factor is interference from the empty neighbouring axles (for both gears); the
+  origin offset matters only when it puts the grasp outside the gripper's reach (large: decisive; medium: +2 pp).
+  Not yet tested by training: medium on a medium-only base.
+
+
+=====================================================================================
+11-03/04  Medium gear, centred origin, base with ONLY the medium axle (axle-interference test by training)
+=====================================================================================
+scripts/make_gear_base_single_axle.py (generalised from make_gear_base_large_only.py; --keep large reproduces the
+  previous large-only base byte for byte) --keep medium -> assets/factory_gear_base_medium_only.usd.
+Env Isaac-ShelfRetrieval-Pregrasp-GearBase-Centered-MediumOnly-V0 = Centered medium env + medium-only base (x 0.73).
+Scripted grasp in the env 22/22. Zero-shot model_3625: 2.0% sustained (3-axle centred 8.4%, original 10.2%): with no
+  axle to stop it the floor policy's hand goes lower and behaves differently.
+Smoke 50 iter (logs/.../2026-11-03_23-11-30_gearbase_medonly_smoke): env.yaml verified, stable.
+Run logs/.../2026-11-03_23-16-01_gearbase_medonly_ft3625 (same recipe: default PPO, 3625 -> 4374). Monitor without
+  the fake-grip alarm (starts low like the large run, where that alarm misfired); first eval ran: 3650 sus10 1.8%.
+Result. Evals seed 42 (512 eps): 3650 1.8 | 3700 1.6 | 3750 4.5 | 3800 3.1 | 3850 4.5 | 3900 7.8 | 3950 8.6 | 4000 14.0 |
+  4050 9.1 | 4100 14.2 | 4150 8.1 | 4200 10.7 | 4250 13.3 | 4300 24.9 | 4350 21.0. No alarm.
+  Confirm (gearbase_medonly_ft3625/confirm_pooled.txt):
+    model_4300 24.9 / 23.8 / 24.3 = 24.2 +- 0.7   lifted 43.4   <- best
+    model_4325 22.5 | model_4350 22.0 | model_4374 23.0 (+- 0.7). Training lifting still rising at the end (0.23 -> 0.64).
+
+Comparison (medium gear; sustained 10-step grasp, pooled 3 seeds ~3600 eps; one training run each):
+                                                         same recipe (3625 + 750 iter)   + noise-cut stage
+  1. 3-axle base, origin as is (G4 / G7b)                 19.6 +- 0.7 (model_3850)         26.2 +- 0.7 (final)
+  2. 3-axle base, centred origin                          21.6 +- 0.7 (model_4300)         -
+  3. medium-only base, centred origin                     24.2 +- 0.7 (model_4300)         -
+  large: large-only base, centred origin                  82.7 +- 0.6 (model_4374)         -
+  large: large-only base, origin on rim                    0.0                             -
+Reading:
+  - Same recipe: centring +2.0 pp, removing the neighbouring axles another +2.6 pp, together +4.6 pp (~5 SE). Both
+    help, but neither is a large jump for the medium gear; row 3 (24.2) does not beat the two-stage final (26.2).
+  - The user's test ("3 clearly above 1 -> axle interference was the core bottleneck") is NOT met: the axle
+    interference is a real but moderate factor for medium.
+  - The large gear under the same clean setup reaches 82.7%, so a large medium-vs-large gap remains that neither the
+    origin offset nor the axles explain. Remaining differences between the two clean envs: gear size (62 vs 42 mm),
+    mass (26 vs 12 g), grasp-check finger lower bound (0.25 vs 0.30), base x (0.7805 vs 0.73; gear centre the same).
+    In scripted grasps the large gear is extracted from a wider range of hand offsets.
+  - For the large gear the origin offset was decisive (0% -> 82.7%) because with the hand at the origin the gripper
+    cannot straddle the gear (30.3 + 31 > 42.5 mm); for medium it can (20.3 + 21 < 42.5).
+
+
+=====================================================================================
+11-04  Medium gear in the large env's conditions (size is the only remaining difference)
+=====================================================================================
+Env Isaac-ShelfRetrieval-Pregrasp-GearBase-Centered-MediumOnly-LargeMatch-V0 = row 3 env (centred origin,
+  medium-only base) + mass 26 g + grasp_finger_lo 0.25. Scripted grasp 22/22 (finger 0.45, in the check range).
+Smoke 50 iter (logs/.../2026-11-04_01-33-44_gearbase_medmatch_smoke): env.yaml verified, stable.
+Run logs/.../2026-11-04_01-37-40_gearbase_medmatch_ft3625 (same recipe); monitor detached; first eval ran: 3650 sus10 2.1%.
+Result. Evals seed 42: 3650 2.1 | 3700 0.0 | 3750 0.2 | 3800 0.8 | 3850 1.4 | 3900 1.0 | 3950 1.9 | 4000 2.9 | 4050 6.0 |
+  4100 10.8 | 4150 15.6 | 4200 26.6 | 4250 25.3 | 4300 30.8 | 4350 38.8. No alarm.
+  Confirm (gearbase_medmatch_ft3625/confirm_pooled.txt):
+    model_4300 30.4 | model_4325 38.3 / 39.7 / 38.1 = 38.6 +- 0.8 (lifted 68.6) <- best | model_4350 37.2 | model_4374 37.9
+  Training lifting still rising at the end (0.46 -> 1.12 per window).
+
+Full comparison (sustained 10-step grasp, pooled 3 seeds ~3600 eps, same recipe = model_3625 + 750 iter, one run each):
+                                                                         best ckpt     sustained   lifted
+  M1  medium, 3-axle base, origin as is (G4)                             3850          19.6        44.7
+  M2  medium, 3-axle base, centred origin                                4300          21.6        43.5
+  M3  medium, medium-only base, centred origin                           4300          24.2        43.4
+  M4  medium, medium-only base, centred origin, 26 g, finger lo 0.25     4325          38.6        68.6
+  L1  large,  large-only base, origin on rim, 26 g, finger lo 0.25       -              0.0         0.0
+  L2  large,  large-only base, centred origin, 26 g, finger lo 0.25      4374          82.7        88.7
+  (M1 + noise-cut stage = the medium final, 26.2.)
+Steps: origin M1->M2 +2.0 | axles M2->M3 +2.6 | mass + finger bound M3->M4 +14.4 | gear size M4->L2 +44.1 pp.
+  (mass and finger bound were changed together and are not separated.)
+Check: is M3->M4 only the looser success criterion? (sus10 uses _gear_grasp_now, so finger_lo 0.25 also changes the
+  metric.) Same eval files, old fixed check (fj 0.30-0.70, fvel<2, dist<0.07; "v2sus"), pooled 3 seeds:
+    M3 model_4300 24.8 | M4 model_4325 39.6 | L2 model_4374 17.8 (large is held at 0.26 < 0.30, as expected).
+  -> the medium gain holds under the fixed criterion (and in the criterion-free "lifted", 43.4 -> 68.6): a change in
+     behaviour, not in measurement. Written up in SUMMARY.md, "Stage 2b".

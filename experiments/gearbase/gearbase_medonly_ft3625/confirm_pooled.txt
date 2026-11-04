@@ -1,0 +1,4 @@
+O4300  24.9 / 23.8 / 24.3 | pooled N 3610 lifted 43.4 mom 42.5 sus10 24.2 +-0.7
+O4325  21.4 / 22.4 / 22.9 | pooled N 3670 lifted 41.5 mom 41.0 sus10 22.5 +-0.7
+O4350  21.0 / 22.5 / 22.0 | pooled N 3616 lifted 40.7 mom 40.0 sus10 22.0 +-0.7
+O4374  23.7 / 23.2 / 22.8 | pooled N 3659 lifted 39.9 mom 39.1 sus10 23.0 +-0.7

@@ -118,6 +118,98 @@ model_3850, 80 episodes: 3 one-shot, 6 after fumbling, 30 dropped, 41 never lift
 small play samples are noisier than the eval numbers above. The floor classifier `an13` does not apply here: a gear
 spinning on the axle moves its off-centre root by cm and reads as a knock.
 
+## Stage 2b: why is the medium gear hard? Large vs medium, 11-03/04
+
+Question (professor): would a large gear give a different result, and if so, why?
+Record: `2026-11-03_gearbase_large_assets.txt`; results in `gearbase_large/` and `gearbase/gearbase_med*_ft3625/`.
+Protocol for every row below: same recipe (warm start from floor policy model_3625, 750 iter, default PPO,
+grasp_hold only once the gear is ≥ 5 mm off the axle = G4), 10-step sustained grasp, pooled seeds 42 + 7 + 13
+(~3600 episodes, SE ~0.7 pp), best checkpoint of the run. **One training run per variant.**
+
+| Row | Gear | Base | Gear origin | Mass | Finger lower bound | Best ckpt | Sustained | Lifted |
+|---|---|---|---|---|---|---|---|---|
+| M1 | medium | 3 axles | as is (+20.3 mm from centre) | 12 g | 0.30 | 3850 | 19.6 | 44.7 |
+| M2 | medium | 3 axles | centred | 12 g | 0.30 | 4300 | 21.6 | 43.5 |
+| M3 | medium | medium axle only | centred | 12 g | 0.30 | 4300 | 24.2 | 43.4 |
+| M4 | medium | medium axle only | centred | 26 g | 0.25 | 4325 | **38.6** | 68.6 |
+| L1 | large | large axle only | as is (−30.3 mm, on the rim) | 26 g | 0.25 | – | **0.0** | 0.0 |
+| L2 | large | large axle only | centred | 26 g | 0.25 | 4374 | **82.7** | 88.7 |
+
+(Medium final with the extra noise-cut stage, G7b: 26.2. Zero-shot model_3625: M1 10.2, M2 8.4, M3 2.0, L1 0.0, L2 0.2.)
+Steps: origin M1→M2 **+2.0** | neighbouring axles M2→M3 **+2.6** | mass + finger bound M3→M4 **+14.4** |
+gear size M4→L2 **+44.1** pp.
+
+### Setup facts the reasoning depends on
+
+- Factory gear USDs put each gear's origin on the **base origin**, not on the gear centre: large −30.25 mm,
+  medium +20.25 mm, small +50.75 mm in x. The reaching reward and the observation use that origin.
+- Gears: tip diameter large 62 mm, medium 42 mm, small 22 mm; hole 10 mm, thickness 25 mm. The 2F-85 opens to
+  85 mm (±42.5 mm about the hand centre).
+- The official Isaac Lab examples (direct/factory, deploy/gear_assembly) correct this offset in code with
+  hard-coded per-gear offsets and start with the gear already in the hand. The USDs have no grasp frame. Here the
+  offset was instead baked into the asset (`scripts/make_gear_centered.py`: the mesh is shifted so the origin is on
+  the axis; z unchanged).
+
+### Round 1: origin-offset hypothesis → right for large, small for medium → partly disproved
+
+- **Why this hypothesis first:** the first large fine-tune (L1) gave 0%. Even the scripted centred grasp lifts the
+  large gear, so physics and gripper width are not the limit. The converged policy pinches the gear's **back rim** at
+  x ≈ 0.78, which is exactly the large gear's origin, 3 cm off its centre. Geometry says why: with the hand at the
+  origin, the open gripper straddles the whole gear only if |offset| + radius < 42.5 mm. Large:
+  30.3 + 31 = 61.3 mm (a finger lands on the gear). Medium: 20.3 + 21 = 41.3 mm (fits, 1 mm margin).
+- **Test:** centre the origin. Large L1 → L2: **0 → 82.7%**. Confirmed for large.
+- **Control on medium** (M1 → M2, the only change): **+2.0 pp**. Geometry predicted this: for medium the
+  origin-targeted hand still straddles the gear.
+- **Why narrow further:** the origin offset is decisive only when it pushes the grasp outside the gripper's reach.
+  It does not explain why centred large (82.7) beats centred medium (21.6) by ~60 pp. So something else that differs
+  between the two envs must explain the gap. The most visible difference was that **the large env had its
+  neighbouring axles removed**. That had been done after a scripted test showed the open finger landing on the empty
+  medium axle (large: 16/44 lifted on the 3-axle base vs 44/44 on the large-only base).
+
+### Round 2: axle-interference hypothesis → also small for medium → partly disproved
+
+- **Why this hypothesis:** the scripted grasp on the medium gear showed the same mechanism. On the 3-axle base it
+  lifted 34/44; on a medium-only base, 44/44. On the 3-axle base the hand stops ~2 cm higher (EE z 0.254-0.259 vs
+  0.236) because a finger rests on a neighbouring empty axle, so the gear is held only by its upper part. This matched
+  the G5 gap analysis: in 54% of episodes the gear climbs 0.5-2 cm and slides out of the fingers. It looked like the
+  main cause.
+- **Test** (M2 → M3, base with only the medium axle, `scripts/make_gear_base_single_axle.py --keep medium`):
+  **+2.6 pp** (24.2%). The pre-set criterion, "M3 clearly above the medium final 26.2 → axle interference is the core
+  bottleneck", is **not met**. Origin + axles together give +4.6 pp (~5 SE): real, but moderate.
+- **Why narrow further:** after rounds 1 and 2 the medium env (M3) and the large env (L2) differ in only three
+  things: **gear size** (42 vs 62 mm), **mass** (12 vs 26 g), and the **grasp-check finger lower bound** (0.30 vs
+  0.25; lowered for large because it is held at 0.261-0.266 rad). The base position also differs, but both gear
+  centres sit at the same point. Size cannot be changed without changing the gear, but mass and the bound are just
+  settings. So one run that copies them onto medium (M4) separates the question. If M4 ≈ L2, mass or the criterion
+  was the cause. If a large gap remains, gear size is the cause.
+
+### Round 3: size / mass / criterion hypothesis → mass + criterion +14.4 pp, size +44.1 pp
+
+- **Test** (M3 → M4: medium-only base, centred, 26 g, finger bound 0.25; size is the only remaining difference to
+  L2): **38.6 ± 0.8%** (seeds 38.3 / 39.7 / 38.1), lifted 68.6%.
+- **Is the +14.4 pp just the looser success criterion?** No. The sustained metric uses the same grasp check, so a
+  lower bound could in principle count more episodes as success. With the old fixed check (0.30-0.70, `v2sus` in
+  the eval files): M3 24.8% → M4 39.6%. The criterion-free "lifted" also rises, 43.4 → 68.6%. Medium is held at
+  ~0.45 rad, inside both ranges, so the gain is a change in behaviour. Mass and the bound were changed together, so
+  their shares are not separated. The bound also changes the training reward (grasp_hold, lifting).
+- **Gear size:** M4 → L2 **+44.1 pp** with everything else equal. This is the largest single factor.
+
+### Answer to the professor's question
+
+1. **Yes, the large gear is much easier: 82.7% vs 38.6%** under identical conditions, and gear size is the largest
+   factor (+44 pp).
+2. **But only once the asset's origin offset is fixed.** With the Factory USD as is, the large gear gives **0%**:
+   the reaching reward aims the hand at the origin on the rim, where the 2F-85 cannot straddle the gear. A naive
+   large-vs-medium comparison would conclude the opposite.
+3. For medium, the setup choices add up to +19 pp (19.6 → 38.6): origin +2.0, neighbouring axles +2.6, mass + finger
+   bound +14.4.
+
+Not shown: *why* size helps so much. Untested candidates: the policy's hand error (G5: median ~3 cm from the
+extraction sweet spot) is smaller relative to a 62 mm gear; the large gear fills the open gripper (held at
+0.26 rad), so closing on it leaves less room to tilt or slide. Caveats: one run per variant; M4 and L2 were still
+rising at the end of training, so the gap sizes may change with longer training; the medium-only and
+large-only bases are edited assets, not Factory originals.
+
 ## Next step (left open)
 
 - **GearBase (closed at 26.2%):** the policy is still imprecise (median grasp ~3 cm from the extraction sweet spot,

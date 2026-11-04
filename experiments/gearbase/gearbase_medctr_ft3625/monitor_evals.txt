@@ -1,0 +1,15 @@
+ck 3650 | gaplog_ft3650.pt                   eps  512 | lifted  25.6 sus10  14.1 | attempts 3468 centring med 4.1 cm, <1cm  1.5%, <2cm 11.5% | check 16.7% paid  7.6%
+ck 3700 | gaplog_ft3700.pt                   eps  512 | lifted  18.8 sus10   8.2 | attempts 2813 centring med 3.6 cm, <1cm  1.8%, <2cm 13.0% | check  7.0% paid  4.2%
+ck 3750 | gaplog_ft3750.pt                   eps  512 | lifted  19.3 sus10   7.0 | attempts 2517 centring med 3.9 cm, <1cm  2.4%, <2cm 13.4% | check  5.7% paid  3.7%
+ck 3800 | gaplog_ft3800.pt                   eps  512 | lifted  23.6 sus10   8.2 | attempts 2606 centring med 3.8 cm, <1cm  3.1%, <2cm 14.4% | check  5.9% paid  3.9%
+ck 3850 | gaplog_ft3850.pt                   eps  512 | lifted  32.0 sus10  13.9 | attempts 3191 centring med 3.4 cm, <1cm  4.5%, <2cm 20.1% | check 12.9% paid  7.1%
+ck 3900 | gaplog_ft3900.pt                   eps  513 | lifted  22.0 sus10  11.1 | attempts 2959 centring med 4.8 cm, <1cm  1.5%, <2cm  6.7% | check  9.8% paid  4.9%
+ck 3950 | gaplog_ft3950.pt                   eps  514 | lifted  32.3 sus10  14.0 | attempts 2884 centring med 3.5 cm, <1cm  4.7%, <2cm 18.7% | check 26.0% paid  7.9%
+ck 4000 | gaplog_ft4000.pt                   eps  514 | lifted  40.3 sus10  16.9 | attempts 2768 centring med 3.6 cm, <1cm  9.4%, <2cm 24.8% | check 28.5% paid  9.6%
+ck 4050 | gaplog_ft4050.pt                   eps  518 | lifted  44.6 sus10  18.9 | attempts 2880 centring med 3.2 cm, <1cm  8.3%, <2cm 25.9% | check 22.5% paid 10.2%
+ck 4100 | gaplog_ft4100.pt                   eps  512 | lifted  35.0 sus10  17.4 | attempts 3310 centring med 3.1 cm, <1cm  9.2%, <2cm 26.8% | check 23.0% paid  8.1%
+ck 4150 | gaplog_ft4150.pt                   eps  513 | lifted  28.7 sus10  13.8 | attempts 2039 centring med 3.8 cm, <1cm  5.1%, <2cm 18.8% | check 32.3% paid  7.4%
+ck 4200 | gaplog_ft4200.pt                   eps  513 | lifted  41.3 sus10  19.1 | attempts 3781 centring med 3.0 cm, <1cm  6.7%, <2cm 26.8% | check 27.6% paid  9.8%
+ck 4250 | gaplog_ft4250.pt                   eps  514 | lifted  39.1 sus10  18.9 | attempts 3463 centring med 3.1 cm, <1cm  8.7%, <2cm 27.0% | check 22.6% paid 10.5%
+ck 4300 | gaplog_ft4300.pt                   eps  514 | lifted  42.2 sus10  20.2 | attempts 2961 centring med 3.1 cm, <1cm  5.8%, <2cm 26.0% | check 22.4% paid 10.0%
+ck 4350 | gaplog_ft4350.pt                   eps  515 | lifted  35.0 sus10  16.5 | attempts 2506 centring med 3.8 cm, <1cm  5.5%, <2cm 20.6% | check 23.5% paid  9.7%
