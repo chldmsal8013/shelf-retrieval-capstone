@@ -267,3 +267,20 @@ Check: is M3->M4 only the looser success criterion? (sus10 uses _gear_grasp_now,
     M3 model_4300 24.8 | M4 model_4325 39.6 | L2 model_4374 17.8 (large is held at 0.26 < 0.30, as expected).
   -> the medium gain holds under the fixed criterion (and in the criterion-free "lifted", 43.4 -> 68.6): a change in
      behaviour, not in measurement. Written up in SUMMARY.md, "Stage 2b".
+
+
+=====================================================================================
+11-04  Where do M4 and L2 converge? (+300 iter from model_4374, same recipe)
+=====================================================================================
+Runs logs/.../2026-11-04_14-18-28_gearbase_medmatch_ext4374 (M4), 2026-11-04_14-51-26_gearbase_largectr_ext4374 (L2);
+resume model_4374, --max_iterations 300 (last checkpoint 4673), env.yaml verified (256 envs, action_rate -0.005,
+26 g, finger lo 0.25). Results in gearbase/gearbase_medmatch_ext4374/, gearbase_large/gearbase_largectr_ext4374/.
+Evals seed 42 (512 eps), sus10:
+    ck    4400 4450 4500 4550 4600 4650
+    M4    38.5 42.1 43.7 53.0 48.6 50.2
+    L2    83.8 78.9 87.9 88.3 94.1 96.5
+Confirm (pooled 3 seeds, ~3600 eps):
+    M4  model_4550 51.2 +- 0.8 (53.0/51.1/50.8, lifted 77.2) | model_4650 50.1 +- 0.8 | model_4673 45.8 +- 0.8
+    L2  model_4600 94.6 +- 0.4 | model_4650 95.7 +- 0.3 (96.5/95.8/95.5, lifted 97.9) | model_4673 94.6 +- 0.4
+-> M4 levels off at ~46-51% (best 51.2); L2 levels off at ~95% (best 95.7). After 1050 iter in total the medium-large
+   gap is 44.5 pp (was 44.1 at 750 iter): the size conclusion holds at convergence.

@@ -121,7 +121,8 @@ spinning on the axle moves its off-centre root by cm and reads as a knock.
 ## Stage 2b: why is the medium gear hard? Large vs medium, 11-03/04
 
 Question (professor): would a large gear give a different result, and if so, why?
-Record: `2026-11-03_gearbase_large_assets.txt`; results in `gearbase_large/` and `gearbase/gearbase_med*_ft3625/`.
+Record: `2026-11-03_gearbase_large_assets.txt`; results in `gearbase_large/` and `gearbase/gearbase_med*_ft3625/`; convergence runs in
+`gearbase/gearbase_medmatch_ext4374/` and `gearbase_large/gearbase_largectr_ext4374/`.
 Protocol for every row below: same recipe (warm start from floor policy model_3625, 750 iter, default PPO,
 grasp_hold only once the gear is ≥ 5 mm off the axle = G4), 10-step sustained grasp, pooled seeds 42 + 7 + 13
 (~3600 episodes, SE ~0.7 pp), best checkpoint of the run. **One training run per variant.**
@@ -138,6 +139,15 @@ grasp_hold only once the gear is ≥ 5 mm off the axle = G4), 10-step sustained 
 (Medium final with the extra noise-cut stage, G7b: 26.2. Zero-shot model_3625: M1 10.2, M2 8.4, M3 2.0, L1 0.0, L2 0.2.)
 Steps: origin M1→M2 **+2.0** | neighbouring axles M2→M3 **+2.6** | mass + finger bound M3→M4 **+14.4** |
 gear size M4→L2 **+44.1** pp.
+
+**Converged (M4 and L2 trained 300 more iter from model_4374, 1050 iter in total, same recipe):**
+
+| Row | 750 iter (best) | 1050 iter: final | Pooled sustained | Lifted |
+|---|---|---|---|---|
+| M4 medium | 38.6 (4325) | **`2026-11-04_14-18-28_gearbase_medmatch_ext4374/model_4550.pt`** | **51.2 ± 0.8** (53.0 / 51.1 / 50.8) | 77.2 |
+| L2 large | 82.7 (4374) | **`2026-11-04_14-51-26_gearbase_largectr_ext4374/model_4650.pt`** | **95.7 ± 0.3** (96.5 / 95.8 / 95.5) | 97.9 |
+
+Both level off: M4 46-51% over 4550-4673, L2 94.6-95.7% over 4600-4673. Gap 44.5 pp (44.1 pp at 750 iter).
 
 ### Setup facts the reasoning depends on
 
@@ -196,19 +206,20 @@ gear size M4→L2 **+44.1** pp.
 
 ### Answer to the professor's question
 
-1. **Yes, the large gear is much easier: 82.7% vs 38.6%** under identical conditions, and gear size is the largest
-   factor (+44 pp).
+1. **Yes, the large gear is much easier: final 95.7% vs 51.2%** under identical conditions (converged, 1050 iter).
+   **The gap stays at about 44 pp both at 750 iter (82.7 vs 38.6) and after convergence (95.7 vs 51.2): gear size is
+   the largest factor.**
 2. **But only once the asset's origin offset is fixed.** With the Factory USD as is, the large gear gives **0%**:
    the reaching reward aims the hand at the origin on the rim, where the 2F-85 cannot straddle the gear. A naive
    large-vs-medium comparison would conclude the opposite.
-3. For medium, the setup choices add up to +19 pp (19.6 → 38.6): origin +2.0, neighbouring axles +2.6, mass + finger
-   bound +14.4.
+3. For medium, the setup choices add up to +19 pp at 750 iter (19.6 → 38.6): origin +2.0, neighbouring axles +2.6,
+   mass + finger bound +14.4. Longer training then takes M4 to 51.2%.
 
 Not shown: *why* size helps so much. Untested candidates: the policy's hand error (G5: median ~3 cm from the
 extraction sweet spot) is smaller relative to a 62 mm gear; the large gear fills the open gripper (held at
-0.26 rad), so closing on it leaves less room to tilt or slide. Caveats: one run per variant; M4 and L2 were still
-rising at the end of training, so the gap sizes may change with longer training; the medium-only and
-large-only bases are edited assets, not Factory originals.
+0.26 rad), so closing on it leaves less room to tilt or slide. Caveats: one run per variant; M1-M3 were not
+trained past 750 iter (their step sizes are 750-iter numbers); mass and finger bound are not separated; the
+medium-only and large-only bases are edited assets, not Factory originals.
 
 ## Next step (left open)
 
