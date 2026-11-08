@@ -1,3 +1,4 @@
+import math
 import os
 
 from isaaclab.actuators import ImplicitActuatorCfg
@@ -367,3 +368,175 @@ class UR5ShelfRetrievalPregraspGearBaseCenteredMediumOnlyLargeMatchEnvCfg(
     def __post_init__(self):
         super().__post_init__()
         self.scene.object.spawn.mass_props.mass = 0.026
+
+
+# ======================= place task (gear from the shelf floor onto a peg on a second shelf) =======================
+# Second shelf = copy of the tier-1 shelf turned 90 deg about the robot base z axis: it stands on the +y side with its
+# opening toward the robot (-y). Same distance from the base as shelf 1 (centre 0.76 m), so the same reach applies:
+# a vertical approach at insertion height (TCP z 0.25-0.30) is safe up to ~0.76-0.79 m horizontal distance; a shelf
+# placed side by side at the same x would put its cavity ~1.2 m away (out of reach).
+PLACE_PEG_POS = (0.0, 0.70, 0.20)  # peg (= medium axle) axis on the shelf-2 floor top (z 0.20)
+_YAW90 = (0.7071068, 0.0, 0.0, 0.7071068)
+
+
+def _shelf2_box(name, size, pos):
+    return AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Shelf2B_" + name,
+        spawn=sim_utils.CuboidCfg(
+            size=size,
+            collision_props=sim_utils.CollisionPropertiesCfg(),
+            rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
+            mass_props=sim_utils.MassPropertiesCfg(mass=1000.0),
+            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.5, 0.5, 0.5)),
+        ),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=pos),
+    )
+
+
+# shelf-1 parts (size, pos) with (x, y) -> (-y, x) and sizes swapped in x/y; side walls cover tier 1 only (z 0.20-0.87)
+_SHELF2_PARTS = {}
+for _n, _size, _pos in [
+    ("floor", (0.83, 0.42, 0.08), (0.0, 0.76, 0.16)),        # top face z 0.20
+    ("ceiling", (0.83, 0.42, 0.02), (0.0, 0.76, 0.86)),      # z 0.85-0.87
+    ("wall_xneg", (0.08, 0.42, 0.67), (-0.445, 0.76, 0.535)),  # inner face x -0.405
+    ("wall_xpos", (0.08, 0.42, 0.67), (0.445, 0.76, 0.535)),   # inner face x +0.405
+    ("back_wall", (0.83, 0.08, 0.65), (0.0, 0.99, 0.525)),     # inner face y 0.95
+]:
+    _SHELF2_PARTS[_n] = _shelf2_box(_n, _size, _pos)
+
+
+@configclass
+class UR5ShelfRetrievalPlaceEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg):
+    """Place task scene: gear on the shelf-1 floor (as the floor task, centred-origin gear) + second shelf with a peg.
+
+    Peg = the medium axle of the single-axle Factory gear base (9.5 mm axle, 20 mm high, for the 10 mm gear hole),
+    base turned 90 deg so the axle sits at PLACE_PEG_POS. Reward: experiments/2026-11-04_place_reward_draft.txt
+    (v2.1 grasp terms, lifting terms off near the peg, carry / align / insert terms, sustained "inserted").
+    Observations unchanged in size: the object_pose command is fixed at PLACE_PRE (robot base = env origin), so
+    floor-grasp checkpoints load. Terminations unchanged.
+    """
+
+    def __post_init__(self):
+        super().__post_init__()
+        # gear origin on the gear axis (same centred asset as the GearBase-Centered envs); spawn pose and
+        # randomization unchanged, so the gear centre is now at the spawn point (0.75, 0) instead of 2 cm behind it
+        self.scene.object.spawn.usd_path = os.path.abspath(MEDIUM_GEAR_CENTERED_USD)
+        for n, part in _SHELF2_PARTS.items():
+            setattr(self.scene, f"shelf2b_{n}", part)
+        # medium axle is +20.25 mm along the base x axis; base x -> world +y after the 90 deg turn
+        self.scene.peg = AssetBaseCfg(
+            prim_path="{ENV_REGEX_NS}/Peg",
+            spawn=sim_utils.UsdFileCfg(
+                usd_path=os.path.abspath(MEDIUM_ONLY_GEAR_BASE_USD),
+                articulation_props=sim_utils.ArticulationRootPropertiesCfg(articulation_enabled=False),
+                rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
+                collision_props=sim_utils.CollisionPropertiesCfg(),
+            ),
+            init_state=AssetBaseCfg.InitialStateCfg(
+                pos=(PLACE_PEG_POS[0], PLACE_PEG_POS[1] - 0.02025, PLACE_PEG_POS[2]), rot=_YAW90
+            ),
+        )
+        self.episode_length_s = 12.0
+        # fixed command = pre-insert point (robot frame; the base sits at the env origin with identity rotation)
+        r = self.commands.object_pose.ranges
+        r.pos_x, r.pos_y, r.pos_z = (PLACE_PRE[0],) * 2, (PLACE_PRE[1],) * 2, (PLACE_PRE[2],) * 2
+        self.commands.object_pose.resampling_time_range = (1.0e6, 1.0e6)
+        self.commands.object_pose.debug_vis = False
+        _apply_place_reward(self)
+        # shoulder pan target limited to +-120 deg around the reset pose (-0.146 rad), like the finger clip: the policy
+        # can no longer carry the gear round behind the robot (smokes 5-10, 11-07: up to 54% of exiting gears went
+        # there and were swung down or flung out of the hand). The peg side needs ~+90 deg.
+        # smoke 11 (11-08): with only the pan limited, the arm still tipped back over the top (shoulder_lift past
+        # -90 deg, median -118) to carry the gear behind the base -> shoulder_lift target limited to >= -95 deg
+        self.actions.arm_action.clip = {
+            "shoulder_pan_joint": (PLACE_PAN_RESET - PLACE_PAN_RANGE, PLACE_PAN_RESET + PLACE_PAN_RANGE),
+            "shoulder_lift_joint": (PLACE_LIFT_MIN, 1.0e6),
+        }
+
+
+PLACE_PEG_XY = PLACE_PEG_POS[:2]
+PLACE_Z_SEAT = 0.200  # gear root height seated on the peg (measured 0.2001)
+PLACE_PRE = (PLACE_PEG_POS[0], PLACE_PEG_POS[1], 0.245)  # gear bottom 2 cm above the axle top
+PLACE_GATE_RADIUS = 0.03  # lifting terms off within this xy distance of the peg
+PLACE_X_OUT = 0.50  # gear x below this = out of the shelf-1 cavity (opening at x 0.55)
+PLACE_PAN_RESET = -0.146  # shoulder_pan_joint at reset (pregrasp pose)
+PLACE_PAN_RANGE = math.radians(120.0)  # allowed pan target range around the reset pose
+PLACE_LIFT_MIN = math.radians(-95.0)  # shoulder_lift target lower bound (-90 = upper arm vertical; reset -51 deg)
+PLACE_EXIT_WP = (0.50, 0.0, 0.40)  # shelf-1 opening (on the x_switch plane), centred in y: carry_coarse pull point
+# while the gear is in shelf 1 (was (0.40, 0, 0.40) for the route version, smoke 8 / carry-only 11-07)
+
+
+def _apply_place_reward(cfg):
+    finger = SceneEntityCfg("robot", joint_names=["finger_joint"])
+    peg = {"peg_xy": PLACE_PEG_XY}
+    # replaced by the carry terms
+    cfg.rewards.object_goal_tracking = None
+    cfg.rewards.object_goal_tracking_fine_grained = None
+    # reaching_object (w 1) and grasp_hold (w 3) as reward v2.1.
+    # lifting terms: off near the peg (lowering onto it) and inside shelf 1 (x >= PLACE_X_OUT): main run 11-05 held the
+    # gear up in shelf 1 for lifting_object instead of leaving
+    cfg.rewards.lifting_object = RewTerm(
+        func=mdp.place_lifted_and_grasped,
+        weight=15.0,
+        params={"minimal_height": 0.245, "finger_cfg": finger, "gate_radius": PLACE_GATE_RADIUS, "x_off": PLACE_X_OUT,
+                "max_azimuth": math.radians(120.0), **peg},
+    )  # max_azimuth: smoke 5 (11-07) still dropped gears behind the robot, where lifting kept paying
+    cfg.rewards.grasp_lift_progress = RewTerm(
+        func=mdp.place_grasp_lift_progress,
+        weight=5.0,
+        params={"rest_height": 0.195, "max_rise": 0.05, "finger_cfg": finger, "gate_radius": PLACE_GATE_RADIUS,
+                "x_off": PLACE_X_OUT, **peg},
+    )  # no azimuth cut here: with it (smoke 6, 11-07) the gear stopped leaving shelf 1
+    cfg.rewards.carry_coarse = RewTerm(
+        func=mdp.place_carry_staged,
+        weight=16.0,
+        # inside shelf 1, pull toward the opening instead of diagonally at the peg: smoke 5/7 (11-07) gears struck
+        # the front corner of the shelf-1 +y wall. Route version (smoke 8 / carry-only) cut corner strikes but also
+        # exits; now a narrow curve (inner_std 0.3) toward the opening, matched to the outer value there
+        params={"target": PLACE_PRE, "waypoint": PLACE_EXIT_WP, "x_switch": PLACE_X_OUT, "std": 0.8,
+                "inner_std": 0.3, "finger_cfg": finger},
+    # (ramp + azimuth cut on this term tried in smoke 10, 11-07: no gain, reverted)
+    )  # std 0.3 -> 0.8: 0.3 gave ~0 signal at the 0.8-1.0 m start distance (smoke test 11-05)
+    cfg.rewards.carry_fine = RewTerm(
+        func=mdp.place_carry, weight=5.0, params={"target": PLACE_PRE, "std": 0.05, "finger_cfg": finger}
+    )
+    cfg.rewards.peg_align = RewTerm(
+        func=mdp.place_peg_align,
+        weight=5.0,
+        params={"std": 0.005, "max_xy": 0.03, "max_z": 0.27, "finger_cfg": finger, **peg},
+    )
+    cfg.rewards.insert_depth = RewTerm(
+        func=mdp.place_insert_depth,
+        weight=10.0,
+        params={"max_xy": 0.004, "z_top": PLACE_PRE[2], "z_seat": PLACE_Z_SEAT, "finger_cfg": finger, **peg},
+    )
+    cfg.rewards.inserted = RewTerm(
+        func=mdp.place_inserted, weight=30.0, params={"max_xy": 0.002, "max_z": 0.210, "max_tilt_deg": 10.0, **peg}
+    )
+    # waypoints for the route out of shelf 1 and around to shelf 2 (smoke test 11-05: held gears got stuck pushed
+    # against the shelf-1 +y side wall); azimuth target = direction of the peg (pi/2); weight 5 -> 10 with the shelf-1
+    # lifting gate
+    cfg.rewards.waypoint_exit = RewTerm(
+        func=mdp.place_waypoint_exit,
+        weight=10.0,
+        # pays only with the gear lifted: main run 11-05 dropped most gears in shelf 1 after pushing them out low
+        # and not behind the robot (|azimuth| > 120 deg): smoke 11-05 exitz dropped 49% there after overshooting the peg
+        params={
+            "x_in": 0.80,
+            "x_out": PLACE_X_OUT,
+            "finger_cfg": finger,
+            "min_height": 0.245,
+            "max_azimuth": math.radians(120.0),
+        },
+    )  # (centre gate on this term, exit band x 0.40-0.55 |y| < 0.30, tried in smoke 14 11-08: no centre exits, removed)
+    # no drop penalty: tried -20 per drop (smoke 8 / ablation 11-07); it shrank exits and added little on top of the
+    # carry change
+    # (centre_in_shelf, weight 3, tried in smoke 11 11-08: no effect on the gear's y in shelf 1, removed)
+    # (wall_proximity cost, -5 near the opening, tried in smoke 13 11-08: exit path unchanged, removed)
+    cfg.rewards.waypoint_turn = RewTerm(
+        func=mdp.place_waypoint_turn,
+        weight=10.0,
+        # x_out 0.45 (not PLACE_X_OUT): turn only once the gear is fully out of shelf 1; smoke 5 (11-07) turning
+        # drops came from the gear striking the front corner of the shelf-1 +y wall (x ~0.55)
+        params={"x_out": 0.45, "target_azimuth": math.pi / 2, "finger_cfg": finger},
+    )

@@ -1,0 +1,468 @@
+=====================================================================================
+11-04  Place task (floor gear -> peg on shelf 2): scene, IK check, reward DRAFT (not implemented, not trained)
+=====================================================================================
+Task: Isaac-ShelfRetrieval-Place-V0 = UR5ShelfRetrievalPlaceEnvCfg (subclass of the floor task Pregrasp-V2).
+
+1. Assets
+   Factory has one peg, factory_peg_8mm.usd (held part of the peg-in-hole task, 8 mm, movable; mate factory_hole_8mm.usd).
+   No per-size pegs. Used instead: the medium axle of the single-axle gear base (factory_gear_base_medium_only.usd):
+   9.5 mm axle for the 10 mm gear hole (0.25 mm radial clearance, the Factory gear-mesh fit; all three gears have a
+   10 mm hole), 20 mm tall (top z 0.225 on a floor at 0.20).
+
+2. Scene
+   Shelf 2 = tier-1 shelf turned 90 deg about the robot base z axis, +y side, opening toward the robot:
+   cavity x -0.405..0.405, y 0.55..0.95, z 0.20..0.85. A shelf side by side at the same x would put its cavity
+   ~1.2 m from the base (vertical approach at insertion height is safe only up to ~0.76-0.79 m).
+   Peg base turned 90 deg; axle measured in sim at (0, 0.70), dia 9.49 mm, z 0.2145..0.225.
+   Gear: centred-origin medium gear (factory_gear_medium_centered.usd), 12 g, spawn as the floor task
+   (0.75, 0, 0.20) +- (0.03, 0.10), yaw +-0.26; centre now at the spawn point.
+   Measured gear root heights: on the floor 0.195; seated on the peg 0.2001 (xy 0.03 mm, tilt 0.2 deg).
+   Released on the axle top 1 or 3 mm off-axis: does not self-centre, tips over (tilt 57 / 111 deg).
+
+3. IK (offline FK = sim to 0.00 mm; poses teleported in sim and held)
+   pick  (0.74-0.80, +-0.10, z 0.215) and pregrasp (0.75, 0, 0.30): |sin q3| 0.56-0.81, joint-limit margin >= 2.2 rad
+   place (0, 0.70, z 0.22-0.35):                                     |sin q3| 0.68-0.91, margin >= 2.0 rad
+   Joint-space straight line pick -> place drives the hand through the shelf-1 side wall (sim blew up at 0.6).
+   Route retreat (0.45, 0) -> turn -> (0, 0.45) -> in: all 36 poses held, |sin q3| 0.8-1.0.
+
+4. Reward DRAFT (for review; nothing below is implemented)
+   Notation (env frame): P_peg = (0, 0.70); z_seat = 0.200 (root, seated); z_clear = 0.220 (gear bottom at the
+   axle top); P_pre = (0, 0.70, 0.245) (pre-insert point: gear bottom 2 cm above the axle top);
+   held = v2.1 grasp check (finger 0.30-0.70, dist < 0.10) with the leaky streak (>= 10 steps, leak 2, cap 20).
+
+   Reused from the floor task (v2.1, unchanged functions):
+     reaching_object      w 1    1 - tanh(|EE - gear| / 0.1)
+     grasp_hold           w 3    held
+     lifting_object       w 15   held & gear z > 0.245 (own streak)                     -- gated, see (a)
+     grasp_lift_progress  w 5    held * clamp((z - 0.195) / 0.05, 0, 1)                 -- gated, see (a)
+   New:
+     carry_coarse         w 16   held * (1 - tanh(|gear - P_pre| / 0.3))
+     carry_fine           w 5    held * (1 - tanh(|gear - P_pre| / 0.05))
+     peg_align            w 5    held & |xy(gear) - P_peg| < 0.03 & z < 0.27 -> 1 - tanh(|xy - P_peg| / 0.005)
+     insert_depth         w 10   held & |xy - P_peg| < 0.004 -> clamp((0.245 - z) / (0.245 - 0.200), 0, 1)
+     inserted (success)   w 30   |xy - P_peg| < 0.002 & z < 0.210 & tilt < 10 deg, leaky streak >= 10
+                                 (not grasp-gated: holding or released both count)
+   Penalties: action_rate -0.005 (as all recent runs), joint_vel unchanged.
+   Removed: object_goal_tracking / _fine_grained (random mid-air goal; replaced by carry_*).
+
+   (a) Conflict: inserting means lowering the gear below 0.245, where lifting_object (15) and most of
+       grasp_lift_progress (5) stop paying. Hovering at P_pre earns ~44/step (15 + 3 + 5 + 16 + 5); seated and
+       still held ~18 + insertion terms. Proposal: switch lifting_object and grasp_lift_progress off within 3 cm
+       (xy) of the peg, so near the peg only carry/align/insert/inserted pay. Alternative: keep them and rely on
+       insert_depth + inserted (40/step) outweighing the loss.
+   (b) "Inserted" geometry: with xy < 2 mm and root z < 0.210 the gear bottom is > 1.5 cm below the axle top, which
+       is only possible on the axle (a gear off the axle rests on the axle top at z >= 0.22 or lies on the plate
+       > 5 mm off-axis).
+   (c) The 3D-distance carry kernel does not punish the retreat route: from the pick pose (0.75, 0, 0.30) the
+       distance to P_pre is 1.03 m, after retreating to (0.45, 0, 0.35) 0.84 m. A possible trap: pressing the
+       hand into the shelf-1 side wall (at (0.75, 0.36, 0.30) the distance is ~0.82 m).
+
+5. Skeleton (proposed, not implemented)
+   - Observation dims unchanged so model_3625 (floor grasp, 87.9%) can warm-start: the unused object_pose command is
+     fixed to P_pre (robot frame), so "target_object_position" carries the peg target.
+   - Episode 5 s -> 12 s (pick took ~2-3 s; carry ~1 m around the corner + insertion).
+   - Terminations unchanged (time_out, object_dropping z < 0.15, robot_blowup). No success termination at first.
+   - Grasp settings as the floor task (12 g, finger lower bound 0.30). Option: 26 g + 0.25 (M4: +14 pp on GearBase).
+
+6. Risks / notes
+   - Clearance 0.25 mm: the released test above shows the gear does not self-centre. Insertion probably needs the
+     gear held and pushed down nearly coaxial. If insert_depth stays ~0 while peg_align is high: curriculum with a
+     thinner axle first (e.g. 8 mm, 1 mm clearance; new asset), then the real axle.
+   - Path (user's note): the policy may find the retreat-turn-enter route by itself (wall collisions +
+     action_rate). If it stalls (gear held, carry_coarse flat, hand pressed on the shelf-1 wall or at the corner
+     between the shelves), add an auxiliary waypoint reward, e.g. while held inside shelf 1: reward x below
+     0.50 (out of the cavity); then reward the shoulder pan toward the peg; then the existing carry terms.
+   - Monitor: lifted %, held-carry distance to P_pre, peg_align, insert_depth, inserted sus10 %.
+
+7. Implemented (11-05) as drafted, with the review decisions: lifting_object / grasp_lift_progress off within 3 cm (xy)
+   of the peg; weights as drafted; episode 12 s; 12 g / finger 0.30; no waypoint term.
+   Sim check: gear seated on the peg -> inserted 30/step after the 10-step streak; gear on the floor -> 0. Obs 41 dims.
+
+8. Smoke test: 50 iterations from model_3625 (2026-11-05_12-04-02_place_smoke, 256 envs, action_rate -0.005).
+   No NaN/inf, value loss 4-15, blowup terminations 0.4%. Episode = 600 control steps = 25 iterations, so ~2 episodes.
+   Deterministic rollout, 256 envs, one episode each (scratchpad place_rollout.py):
+                 held   lifted  inserted  drop   min dist to P_pre p10/50/90   reached xy < 3 cm of the peg
+     model_3625  98.0%  94.5%   0%        8.2%   0.83 / 0.91 / 0.95 m          0%
+     model_3674  97.7%  95.3%   0%        8.6%   0.82 / 0.90 / 0.92 m          0%
+   Held gears end up inside the shelf-1 cavity, pushed toward its +y side wall and raised: mean (0.79, 0.34, 0.53)
+   at t >= 250 steps, held for the rest of the episode. This is the wall trap of 4(c).
+   carry_coarse pays ~0.004 per held step there (1 - tanh(0.92 / 0.3)); retreating to (0.45, 0, 0.35) would raise
+   it to ~0.007. With std 0.3 the carry terms give practically no signal beyond ~0.6 m.
+   insert_depth / peg_align = 0 only because no gear came near the peg: no evidence yet on the 0.25 mm clearance.
+
+9. Change after the smoke test (user decision 11-05): carry_coarse std 0.3 -> 0.8; waypoint terms added (w 5 each):
+     waypoint_exit  held * clamp((0.80 - x) / 0.30, 0, 1)                     (leave shelf 1: 0 at x 0.80, 1 at x 0.50)
+     waypoint_turn  held & x < 0.50 -> clamp(azimuth / 90 deg, 0, 1)            (azimuth of the gear about the base z)
+   carry_coarse per held step (x16): wall (0.92 m) 0.07 -> 2.9, retreated (0.84 m) 0.12 -> 3.5, turned (0.53 m) 0.9 -> 6.8.
+
+10. Smoke test 2: 50 iterations from model_3625 (2026-11-05_17-54-30_place_wp_smoke), same settings.
+   Training log (Episode_Reward, per second): carry_coarse 0.2 -> 1.5-2.4 (smoke 1: 0.03-0.06); waypoint_exit 0 -> 0.5-0.8,
+   waypoint_turn 0 -> 0.06-0.23 from iteration ~3660 (sampled actions leave shelf 1 and turn). No NaN/inf, blowup 0-0.4%;
+   value loss 6 -> 14-23 (new reward scale); object_dropping share of terminations 0.13 -> 0.35 (smoke 1: ~0.14).
+   Deterministic rollout (256 envs, one episode):
+                 held   lifted  drop    held gear ever at x < 0.5   mean held gear t >= 250
+     model_3650  98.8%  97.3%   10.5%   0.8%                        (0.78, 0.34, 0.53)
+     model_3674  98.8%  97.7%    9.4%   0.4%                        (0.78, 0.36, 0.53)
+   The mean policy still sits at the shelf-1 +y wall: 50 iterations (~2 episodes per env) are too few to move it;
+   the exit/turn signal shows only in the sampled training rollouts so far.
+
+11. Main run, stopped at iteration ~125 by the user's rule (out-of-shelf rate still below 1% at 100 iterations).
+   Run 2026-11-05_18-18-33_place_wp_main (from model_3625, 256 envs, action_rate -0.005, planned 300 iterations).
+     iterations  log drop  log wp_exit  log carry  rollout x<0.5 ever  rollout drop  inserted
+     0-49        0.199     0.37         1.48       2.7% (71% of them turned > 45 deg)   11.7%   0%
+     50-99       0.196     0.53         2.31       0.8% (none turned > 45 deg)           6.2%   0%
+     100-125     0.124     0.76         2.57       (no rollout)
+   No NaN/inf; one value-loss spike (246 at iteration 3636), otherwise <= 26; blowup <= 0.4%.
+   Sampled training rollouts leave shelf 1 more and more often (wp_exit rising), but the mean policy stays at the
+   shelf-1 +y wall: mean held gear (0.80, 0.33, 0.50) at model_3725.
+
+12. Change (user decision 11-05): lifting_object and grasp_lift_progress also off while the gear x >= 0.50 (inside
+   shelf 1); waypoint_exit / waypoint_turn weight 5 -> 10. Per held step: at the shelf-1 wall ~6 (grasp 3, carry ~3,
+   exit 0.3); retreated to (0.45, 0, 0.35) ~36.5 (lifting 15, progress 5, exit 10, carry 3.5, grasp 3).
+   Smoke test 3: 100 iterations from model_3625 (2026-11-05_21-43-03_place_gate_smoke).
+     iterations  log drop  log wp_exit  log wp_turn  rollout x<0.5 ever  (>45 deg of those)  rollout drop  min dist to P_pre p10/50
+     0-49        0.209     0.95         0.05         0.8%                 50%                 12.1%         0.84 / 0.89
+     50-99       0.355     3.58         0.29         25.8%                82%                 29.3%         0.35 / 0.76
+   No NaN/inf, value loss <= 24, blowup <= 0.2%. No gear within 3 cm of the peg yet; inserted 0.
+
+13. Main run with the shelf-1 lifting gate (2026-11-05_22-34-00_place_gate_main, from model_3625, planned 300 iterations).
+   Stopped at iteration 3701 by the user's rule: object_dropping (log, mean over the last 25 iterations) 0.452 > 0.45
+   at iteration 3696. The log metric = share of envs whose last finished episode ended in a drop (sampled actions);
+   the deterministic rollout drop rate is much lower.
+     checkpoint  log drop (window)  rollout drop  x<0.5 ever  (>45 deg of those)  min dist to P_pre p10/50
+     model_3675  0.209 (0-49)       12.1%         0.8%        50%                 0.84 / 0.89
+     model_3700  0.435 (50-76)      12.9%         4.7%        92%                 0.76 / 0.86
+   Drop location (rollout; position where the gear was last held):
+                 never held  in shelf 1 (x>=0.55)  shelf-1 entrance  turning  near shelf 2 (y>=0.50)
+     model_3675  23%         61%                   10%               6%       0%
+     model_3700   9%         55%                    3%              27%       6%
+     (smoke model_3724: 12% / 31% / 13% / 35% / 9%)
+   In-shelf drops were last held low (last-held z p50 0.225-0.247, mean x 0.65): the gear leaves the grasp near the
+   floor in shelf 1 and later falls below 0.15, i.e. it ends up over the shelf front edge without being held (pushed
+   or dragged out low). With lifting off inside shelf 1 nothing there pays for keeping the gear up.
+   No NaN/inf, value loss <= 24, blowup <= 0.2%.
+
+14. Change (user decision 11-05): waypoint_exit pays only with the gear lifted (z > 0.245).
+   Smoke test 4: 100 iterations from model_3625 (2026-11-05_22-51-07_place_exitz_smoke). Drop alert (> 0.45 over 25
+   iterations) at iteration 3716 (0.531); run let finish (8 iterations left) for the 100-iteration rollout.
+     checkpoint  log drop  log wp_exit / wp_turn  rollout drop  x<0.5 ever  (>45 deg)  min dist P_pre p10/50  xy<3cm of peg
+     model_3675  0.105     0.58 / 0.01            14.1%         3.1%        75%        0.83 / 0.90           0%
+     model_3724  0.463     3.30 / 0.88            27.3%         20.7%       93%        0.23 / 0.76           7.2% (xy<4mm 0.4%)
+   Drop locations at model_3724 (last held position; per-drop dump; the earlier "entrance" label wrongly took
+   azimuth ~ -180 deg as "< 30 deg"):
+     never held 7% | in shelf 1 19% | near shelf 2 6% | behind the robot, past the peg (|azimuth| > 100 deg) 49% |
+     wrong side 4% | shelf-1 entrance 3% | turning toward the peg 13%
+   Main failure now: the held gear swings past the peg direction (90 deg) round to behind the robot (x -0.4..-0.6,
+   y ~ 0), is lowered to z ~0.2-0.3 and falls to the ground (drop step p50 180). Out of shelf 1 with azimuth >= 90 deg
+   lifting 15 + progress 5 + exit 10 + turn 10 all pay; only carry_coarse (smaller) prefers the peg side.
+   Mean held trajectory: 17-18% of held gears out of shelf 1 at t 50-150, ~1% after t 250 (lost).
+
+15. Smoke 5 (11-06/07): waypoint_turn peak at 90 deg + waypoint_exit off behind the robot
+   Change: waypoint_turn = held & x<0.50 -> clamp(1 - |az - 90deg|/90deg, 0, 1) (0 at 0 and 180 deg);
+           waypoint_exit gets max_azimuth = 120 deg (pays 0 when |az| > 120 deg). Everything else as in smoke 4.
+   Run: 2026-11-06_23-57-25_place_azfix_smoke (100 it from model_3625, 256 envs, action_rate -0.005).
+   No divergence (vloss max 24.1 / 18.4, no nan/inf). Drop alert at it 3721 (last-25 mean 0.553); finished the last 4 it.
+
+                         smoke4 3724   smoke5 3675   smoke5 3724
+   log drop (it 50-100)     0.463         0.109         0.442
+   rollout drop             27.3%         10.5%         38.7%
+   out of shelf 1 ever      20.7%          1.6%         35.2%
+   min dist P_pre p10/50   0.23/0.76     0.78/0.89     0.23/0.75
+   xy < 3 cm of peg          7.2%          0.0%          6.3%   (xy < 4 mm 0.0%; inserted 0)
+
+   Drop locations (corrected categories, model_3724), count of 256 envs (share of drops):
+                                smoke4         smoke5
+     never held                  5 ( 7%)        4 ( 4%)
+     in shelf 1                 13 (19%)       21 (21%)
+     near shelf 2 (y>=0.5)       4 ( 6%)       10 (10%)
+     behind robot |az|>100      34 (49%)       31 (31%)   last held (-0.52,-0.03,0.23), drop step p50 198
+     wrong side                  3 ( 4%)        1 ( 1%)
+     shelf-1 entrance            2 ( 3%)        3 ( 3%)
+     turning (az 30..100)        9 (13%)       29 (29%)   last held (0.51,0.39,0.66), drop step p50 86
+   Behind-robot drops still pass the peg side first: their max azimuth while held p10/50/90 = 104/178/180 deg.
+   -> The share fell 49% -> 31% only because other drops grew; the count (34 -> 31, 13% -> 12% of envs) barely moved.
+   Remaining pay behind the robot: lifting_object 15 + grasp_lift_progress 5 (gated only by shelf-1 x and peg radius).
+
+16. Smoke 6 (11-07): lifting_object + grasp_lift_progress also off when |azimuth| > 120 deg
+   Run: 2026-11-07_15-40-40_place_liftaz_smoke (100 it from model_3625, 256 envs, action_rate -0.005).
+   model_3675 identical to smoke 5 (gate rarely reached in the first 50 it).
+                         smoke5 3724   smoke6 3724
+   log drop (it 50-100)     0.442         0.371   (but rising: 0.34 at it 3700 -> 0.66 at it 3724; no nan, vloss max 17)
+   rollout drop             38.7%         10.5%
+   out of shelf 1 ever      35.2%          2.7%
+   min dist P_pre p10/50   0.23/0.75     0.73/0.77
+   xy < 3 cm of peg          6.3%          0.0%
+   drops (of 256)  behind 31 -> 1 | turning 29 -> 3 | shelf 1 21 -> 12 | never held 4 -> 7 | wrong side 1 -> 3
+   The deterministic policy stays in shelf 1 (held gears' mean x 0.59 at t 300-550, 0% out); the sampled policy does
+   leave (wp_exit 2-3, wp_turn ~1 in the log) and drops more and more. Behind-robot drops fell because the gear no
+   longer leaves shelf 1, not because the route improved. Main run (300 it) not started.
+   Note: the drop alert's lines were lost (monitor script truncates the shared output file); use separate files.
+
+17. Why turning drops happen (analysis only; smoke-5 model_3724, deterministic rollout with contact sensors added in
+    the analysis script: gear vs all 12 shelf parts; scratchpad place_dropcause.py / dropcause_an.py)
+   Turning drops (29): gripper command stays fully closed (0.8) through release in every case, so the policy does
+   not open the hand. Release = fingers close past the gear (finger > 0.70) 19, gear pulled > 10 cm from the EE 10.
+   24/29: the gear hit a shelf part in the 30 steps before release, 17 of them shelf_left_wall = shelf 1 +y side
+   wall (front corner x ~0.55, y 0.405-0.485), peak forces 40-1700 N; shelf 2 only 1. Last held at
+   (0.48-0.55, 0.37-0.50, z 0.54-0.82) = right at that corner. Gear speed at release 0.8-2.5 m/s.
+   The other 5: no shelf contact; 3 swung fast (1.8-2.7 m/s) with the fingers slowly closing 0.5 -> 0.7 (gear
+   sliding out), 1 slow, 1 unclear.
+   Near shelf 2 (10): 6 hit a shelf (3 shelf-2 +x wall, 3 shelf-1 +y wall).
+   Behind robot (35): no shelf contact; 13 opened the hand (command 0.2-0.5), 22 pulled out of the hand.
+   In shelf 1 (17): 16 touched shelf 1 (side wall 8, floor 7).
+   Robot-link contact sensors read 0 everywhere (filtered articulation-link sensors did not work) -> arm or gripper
+   collisions not checked.
+   -> Main cause: swinging the gear out toward +y before it has cleared the shelf-1 opening, so it strikes the front
+   edge of the +y side wall and is knocked out of the fingers. Grip strength is a secondary factor (5/29).
+
+18. Smoke 7 (11-07): 120 deg cut on lifting_object only (grasp_lift_progress restored) + waypoint_turn x_out 0.45
+   Run: 2026-11-07_17-01-11_place_turn45_smoke (100 it from model_3625, 256 envs, action_rate -0.005).
+   No divergence (vloss max 30.3 / 21.3, no nan/inf); no drop alert (monitor and alert now write separate files).
+                         smoke5 3724   smoke6 3724   smoke7 3675   smoke7 3724
+   log drop (it 50-100)     0.442         0.371         0.177         0.287
+   rollout drop             38.7%         10.5%         14.1%         39.8%
+   out of shelf 1 ever      35.2%          2.7%          2.3%         35.5%
+   min dist P_pre p10      0.23          0.73          0.81          0.29
+   xy < 3 cm of peg          6.3%          0.0%          0.0%          2.4%  (xy < 4 mm 0.4%; inserted 0)
+   Drop locations (model_3724, contact-sensor rollout; per-step log, last held step before the done step):
+                          smoke5   smoke7
+     behind robot           35       36    (smoke7: 31 of 36 released by opening the hand, command < 0.30)
+     in shelf 1             17       27    (25/27 touched shelf 1: floor 13, +y wall 11)
+     turning (az 30-100)    29       16    (16/16 touched a shelf, 12 the shelf-1 +y wall)
+     near shelf 2           10       13    (12/13 touched a shelf, 8 the shelf-1 +y wall)
+     never held / other      8       10
+   Drops outside shelf 1 after hitting the shelf-1 +y wall: smoke5 23, smoke7 26 -> corner strikes not reduced;
+   they moved from "turning" to "near shelf 2".
+   Behind-robot drops are back to the smoke-5 level, now mostly by opening the hand.
+   Rollout-script bug found: at the done step the env has already reset, so place_rollout.py recorded the post-reset
+   spawn pose as the last held position for gears still "held" at the drop step (31 behind-robot drops were counted
+   as "in shelf 1": 58 vs 27). Fixed (last held only from non-done steps). Smoke 5 was barely affected (behind 31
+   vs 35); smoke 6 rollout drop locations may be slightly off but the policy stayed in shelf 1 there.
+
+19. Smoke 8 (11-07): carry_coarse routed through the shelf-1 opening + drop penalty
+   Change: carry_coarse = place_carry_staged: inside shelf 1 (x >= 0.50) d = |gear - W| + |W - P_pre|, W = (0.40, 0,
+   0.40) (PLACE_EXIT_WP); outside d = |gear - P_pre|; std 0.8, weight 16 (unchanged).
+   drop_penalty = is_terminated_term(object_dropping), weight -1000 = -20 per drop in return units (reward manager
+   multiplies weights by dt 0.02; user chose effective -20). Everything else as smoke 7.
+   Run: 2026-11-07_17-28-57_place_carrywp_smoke. One value-loss spike (11013 at one iteration ~3655, back to 4-6
+   next iteration), otherwise stable (vloss max 10.5 in it 50-100), no nan/inf, no drop alert.
+                         smoke5   smoke7   smoke8 3675   smoke8 3724
+   log drop (it 50-100)   0.442    0.287       0.152         0.266
+   rollout drop           38.7%    39.8%       10.2%         24.2%
+   out of shelf 1 ever    35.2%    35.5%        2.7%         20.3%
+   min dist P_pre p10     0.23     0.29        0.84          0.52
+   xy < 3 cm of peg        6.3%     2.4%        0.4%          0.4%
+   log carry_coarse        2.45     2.32        0.56          0.88   (route distance adds 0.82 m -> flatter tanh)
+   log wp_turn             0.73     0.14        0.00          0.04
+   Drops (contact rollout, model_3724):  behind robot 35 / 36 / 5 | turning 29 / 16 / 12 | near shelf 2 10 / 13 / 7
+                                         in shelf 1 17 / 27 / 29 | never held 4 / 6 / 6     (smoke 5 / 7 / 8)
+   Corner (shelf-1 +y wall): drops outside shelf 1 after hitting it 23 / 26 / 11; per env that left shelf 1
+   26% / 29% / 21%; envs whose held gear touched the wall at some point 206 / 206 / 198.
+   Held gears in shelf 1 still sit near the +y wall (mean y 0.31-0.32 at t 150-550, inner face 0.405).
+   -> behind-robot drops gone; corner drops fewer mostly because fewer gears leave; out of shelf down by ~40%
+      (warning sign, not a collapse); peg approach lost. Which change caused the fall in exits is not separated.
+
+20. Videos + corrections (11-07)
+   Recorded from the 256-env deterministic rollout (seed 7, contact-sensor scene), following one env; trajectories
+   identical to the contact logs (max diff 0.0 m). Camera eye (-1.3, -0.9, 1.2) lookat (0.2, 0.15, 0.4) (env frame).
+   final_videos/place_diagnostics/ (not committed):
+     smoke7_corner_env117.mp4 (+ _slow4x): picks, lifts to z 0.66, strikes the front edge of the shelf-1 +y wall
+       (318 N, step 65), released at step 66, falls to the ground (drop step 78).
+     smoke7_behind_env41.mp4: carries the gear past the peg side round behind the robot, then swings it down while
+       still holding it; drop = gear z < 0.15 at step 188 with the gear still in the hand.
+     smoke8_stay_env120.mp4: lifts the gear to z 0.53 and holds it still at (0.69, 0.31, 0.53) in shelf 1 for the
+       rest of the episode (typical: 106/256 envs held the gear >= 90% of the episode without leaving shelf 1).
+   Corrections to sections 17-19:
+   - "Behind robot: opened the hand" was wrong. dropcause_an.py read the finger angle at the done step, which is the
+     post-reset value (0). Smoke 7: 31/36 behind-robot drops kept the gear in the hand until the drop step; the gear
+     was swung from z ~0.70 down below 0.15 within ~20 steps (finger 0.44, command 0.48). Smoke 5: 7/35 like this.
+   - "+y wall within 30 steps before release" also counted contacts deep in shelf 1 (back corner, x ~0.93) and the
+     1000+ N peaks were mostly there. Front-edge (x < 0.62) strike within 5 steps before release, drops outside
+     shelf 1: smoke 5 16/78, smoke 7 14/69, smoke 8 6/27 (any shelf contact before release 32 / 30 / 17).
+
+21. Ablation (11-07): drop penalty only vs carry route only (100 it each from model_3625, run in parallel)
+   penonly:   2026-11-07_21-30-13_place_penonly_smoke   (env.rewards.carry_coarse.params.x_switch=99 -> plain carry)
+   carryonly: 2026-11-07_21-30-13_place_carryonly_smoke (env.rewards.drop_penalty.weight=0)
+   No code change for the ablation (CLI overrides; checked in params/env.yaml). dropcause_an.py fixed: a gear still
+   held at the done step is "held until the drop step", not "opened" (finger at the done step is the post-reset 0).
+   model_3724, deterministic rollout (seed 7, 256 envs) + contact rollout:
+                                   smoke7     penonly    carryonly   smoke8(both)
+   out of shelf 1 ever             35.5%       7.0%       19.1%       20.3%
+   rollout drop                    39.8%      12.9%       22.7%       24.2%
+   xy < 3 cm of peg                 2.4%       0.0%        0.8%        0.4%
+   log drop (it 50-100)            0.287      0.338       0.250       0.266
+   log wp_exit / wp_turn        2.34/0.14  3.27/0.42   1.58/0.06   2.28/0.04
+   vloss max (it 50-100)            21.3       17.6      2115.4        10.5   (single spikes; carryonly has no
+                                                                               penalty -> spike not from it)
+   front-edge +y wall strike <=5 steps before release (drops outside shelf 1):
+                                  14 (15%)  10 (56%)     1 (2%)      6 (12%)   (% of envs that left shelf 1)
+   envs whose held gear touched the +y wall   206 / 193 / 191 / 198; lifted held gear in shelf 1 mean y
+                                              0.278 / 0.261 / 0.307 / 0.293 (no centring from the carry route)
+   behind robot: envs ever there 42 / 1 / 7 / 5; drops 36 / 0 / 7 / 5 (swung down in hand 31 / 0 / 2 / 1)
+   Reading (one seed, 100 it each; run-to-run spread not measured):
+   - Exit shrink: both changes reduce exits on their own (penalty alone the most in the deterministic rollout,
+     7.0%, although its sampled policy leaves the most in training, wp_exit 3.27). The combination sits at the
+     carry-only level (20.3 vs 19.1%).
+   - Corner strikes: the carry route removes them (2% of exiting envs vs 15% without); the penalty does not (56% of
+     its few exits). Not by centring the gear: held gears in shelf 1 stay as close to the +y wall.
+   - Behind robot: both reduce it; the penalty alone removes it (with few exits), the carry route cuts it to
+     7/49 exiting envs; together 5/52.
+   - The penalty adds little on top of the carry route (out 20.3 vs 19.1%, behind 5 vs 7, corner 12 vs 2%).
+
+22. Smoke 9 (11-07): carry-only base (no drop penalty) + narrow inner pull toward the opening
+   carry_coarse inside shelf 1 (x >= 0.50): c * (1 - tanh(|gear - W| / 0.3)), W = (0.50, 0, 0.40), c = outer value
+   at W = 0.202; outside unchanged (1 - tanh(|gear - P_pre| / 0.8)). drop_penalty removed from the config.
+   Expected from the numbers before the run: values meet only at W; elsewhere on the exit plane the outer value is
+   much higher (e.g. (0.5, 0.3, 0.5): inner 0.04, outer 0.30), so leaving along the +y wall pays a step.
+   Run: 2026-11-07_22-19-33_place_innerpull_smoke. No divergence (vloss max 63.8 / 12.8), no drop alert.
+                                   smoke7     carryonly   smoke9
+   out of shelf 1 ever             35.5%       19.1%      44.5%
+   rollout drop                    39.8%       22.7%      50.0%
+   xy < 3 cm of peg                 2.4%        0.8%       4.0%   (xy < 4 mm 0%; min dist P_pre p10 0.27)
+   log drop (it 50-100)            0.287       0.250      0.305
+   front-edge strike before release   14 (15%)  1 (2%)    22 (19%)   (% of envs that left shelf 1)
+   behind robot: envs (of exiting)    42 (46%)  7 (14%)   61 (54%); drops 36 / 7 / 56 (swung down in hand 31/2/46)
+   exit y (first held step at x<0.5) p50   0.47 / 0.45 / 0.44  (all runs leave along the +y wall)
+   Drops: behind 56, turning 29 (19 front-edge strikes), in shelf 1 24, near shelf 2 11, never held 5.
+   -> exits recovered (above smoke 7) and peg approach best so far, but corner strikes and behind-robot drops are
+      back at smoke-7 levels per exiting env. Fails the corner (<= 2%) and behind (<= 7/49) checks.
+
+23. Smoke 10 (11-07): smoke 9 + carry ramp over x 0.50 -> 0.45 + carry_coarse 0 beyond |azimuth| 120 deg
+   Before the run: the ramp removes the step but not the incentive; over the ramp the carry gain is ~0.07 leaving
+   at y 0 and ~0.36 leaving along the +y wall (y 0.44).
+   Run: 2026-11-07_22-50-27_place_ramp_smoke. No divergence (vloss max 23.8 / 18.6). Drop alert at it 3701
+   (last-25 mean 0.481); let the smoke finish.
+                                   smoke7   carryonly   smoke9   smoke10
+   out of shelf 1 ever             35.5%     19.1%      44.5%     50.4%
+   rollout drop                    39.8%     22.7%      50.0%     57.0%
+   log drop (it 50-100)            0.287     0.250      0.305     0.599
+   xy < 3 cm of peg                 2.4%      0.8%       4.0%      3.2%
+   front-edge strike (% of exits)   15%        2%         19%       22%
+   behind robot (% of exits)        46%       14%         54%       47%
+   exit y p50                       0.47      0.45       0.44      0.45
+   Drops (146): behind 60 (33 swung down in hand, 26 pulled out of the hand), turning 38 (22 front-edge strikes),
+   in shelf 1 22, near shelf 2 18, never held 6, entrance 2.
+   -> all three checks fail. The carry azimuth cut did not reduce behind-robot visits: behind the robot only
+      grasp_lift_progress (5), grasp_hold (3) and reaching (1) still pay, so the swing is not obviously reward-
+      seeking. Across runs, once exits go up the per-exit corner (15-22%) and behind (46-54%) rates come back;
+      the low rates of carry-only came with few exits (single seed).
+
+24. Smoke 11 (11-08): smoke 9 config + shoulder-pan target clip +-120 deg + centring term in shelf 1
+   Changes: arm_action.clip = {shoulder_pan_joint: (-0.146 -+ 2.094)} = (-2.240, 1.948) (Place env only);
+   centre_in_shelf: held, x >= 0.50, z > 0.245 -> clamp(1 - |y| / 0.40), weight 3. Smoke-10 carry ramp and carry
+   azimuth cut reverted (carry = smoke 9). Run: 2026-11-08_00-02-30_place_panclip_smoke. No divergence
+   (vloss max 23.2 / 44.6), no drop alert.
+   Floor pick with the same clip (model_3625, Pregrasp-V2, scratchpad copy of eval_grasp.py with PAN_CLIP):
+     seed 42 87.1% (256 eps), seed 7 88.5% (1285 eps), pooled 88.3% (1360/1541) vs 87.9% without the clip -> no
+     effect (the pick uses pan -0.15 +- small).
+                                   smoke7   carryonly   smoke9   smoke11
+   out of shelf 1 ever             35.5%     19.1%      44.5%     54.7%
+   rollout drop                    39.8%     22.7%      50.0%     54.7%
+   log drop (it 50-100)            0.287     0.250      0.305     0.401
+   xy < 3 cm of peg                 2.4%      0.8%       4.0%      2.8%  (xy < 4 mm 0.4%)
+   front-edge strike (% of exits)   15%        2%         19%       21%
+   behind robot |az|>100 (% exits)  46%       14%         54%       23%; drops 31 (19 swung down in hand)
+   held gear in shelf 1 mean |y|    0.278     0.307      0.286     0.307 (centring term: no effect)
+   Drops (140): turning 50 (26 front-edge strikes), behind 31, near shelf 2 29, in shelf 1 21, never held 6.
+   Why the pan clip did not remove "behind": joint log (contact rollout + joint_pos, same trajectories):
+     held steps with gear |az| > 130 deg: pan -17..27 deg (median 11, i.e. still facing shelf 1), shoulder_lift
+     median -118 deg (min -184) -> the arm tips back over the top (lift past -90 = vertical) and carries the gear
+     behind the base. Pan over the whole rollout stayed within -97..106 deg (clip not reached).
+     shoulder_lift by phase (p1 / p50): held in shelf 1 -40 / 3; held outside |az| < 100 -85 / -16; near shelf 2
+     -51 / -20; behind -184 / -110. Steps with lift < -95: 3.0% of non-behind steps vs 68% of behind steps
+     (non-behind includes the arm flailing after a drop).
+
+25. Smoke 12 (11-08): smoke 11 + shoulder_lift target >= -95 deg; centring term removed
+   Floor pick with pan + lift clips (model_3625, Pregrasp-V2): seed 7 86.8% (1288), seed 42 89.8% (1283),
+   pooled 88.3% (2270/2571) vs 87.9% without clips -> no effect (seed 7 alone -1.0pp, ~1 SE).
+   Run: 2026-11-08_18-14-04_place_liftclip_smoke. No nan/inf (vloss max 28.3). Drop alert at it 3721 (last-25
+   0.627); finished the last 3 it.
+                                   smoke9   smoke11   smoke12
+   out of shelf 1 ever             44.5%     54.7%     22.7%
+   rollout drop                    50.0%     54.7%     19.1%    (+ robot_blowup 1.6% = 4 envs)
+   log drop (it 50-100)            0.305     0.401     0.455
+   xy < 3 cm of peg                 4.0%      2.8%      2.0%    (xy < 4 mm 0%)
+   held gear max |az| p50/p90/max   151/167/180  62/175/180  91/102/127; envs > 130 deg: 58 / 30 / 0
+   held steps with gear x < -0.3 (truly behind the base): 0 (min held x -0.22)
+   behind-robot drops               56        31         1
+   front-edge strike (% of exits)   19%       21%       12%
+   "|az| > 100" envs (13) are now the gear held high over the base (mean (-0.03, 0.17, 0.72)) with shoulder_lift
+   pinned at the -95 deg limit; joint range over the rollout: pan -38..106, lift -113..3 deg (actual can pass the
+   target limit by a few degrees under contact; < -97 deg in 4 steps).
+   -> behind-robot carrying is gone (no held step behind the base, 1 behind drop).
+   New: 4 robot_blowup envs, all with the released gear lying at the back of the shelf-2 floor
+   (y 0.85-0.93, z ~0.22) and the arm reaching in after it (same shape as the old shelf-1 corner blow-ups; not
+   at the joint limit in 3 of 4). Released gears on the shelf-2 floor: smoke 9 26 envs, smoke 11 46, smoke 12 13.
+
+26. Smoke 13 (11-08): smoke 12 + wall_proximity cost (no other change)
+   robot_blowup termination: already in the Place env (inherited from the base cfg; params/env.yaml of every place
+   run lists it: robot_physics_blowup, max_joint_speed 50). It resets, it does not prevent. Smoke-12 blow-ups (4,
+   rollout): gripper driven down to the ground in front of shelf 2 (EE z 0.00-0.04, y 0.22-0.49) with the fingers
+   commanded closed (0.8) and forced past their range (-2.2 / 1.2), as the old shelf-1 corner blow-ups.
+   wall_proximity: held, gear x in [0.40, 0.65] -> clamp((y - 0.25) / 0.12, 0, 1), weight -5.
+   Run: 2026-11-08_19-31-01_place_wallpen_smoke. vloss max 23.6 / 11.0, no nan/inf; drop alert at it 3716 (last-25
+   0.540). Blow-ups: training 0.01-0.02% of episodes; rollout 0%.
+                                   smoke12   smoke13
+   out of shelf 1 ever             22.7%     17.6%
+   rollout drop / blowup           19.1% / 1.6%   20.7% / 0%
+   log drop (it 50-100)            0.455     0.472
+   xy < 3 cm of peg                 2.0%      0.8%
+   front-edge strike before drop   7 (12% of exits)   6 (13%)
+   envs with any held front-edge +y wall contact      22 / 25
+   exit y p10/50/90                0.42/0.48/0.51     0.39/0.45/0.52
+   held gear y in the cost zone (x 0.40-0.65), mean   0.25 / 0.27
+   behind: held steps with x < -0.3: 0 / 0; behind drops 1 / 0. The 9 envs with |az| > 130 deg are the gear held
+   over the base ((-0.14, 0.16, 0.81)) with shoulder_lift at the -95 deg limit, not behind it.
+   Floor pick unchanged config-wise (same clips as smoke 12, 88.3%).
+   -> the cost did not move the exit away from the wall; corner strikes unchanged. Gears still leave toward +y (the
+      peg side): the exit path cuts the corner diagonally while waypoint_exit (10) / carry / turn keep paying.
+
+27. Smoke 14 (11-08): smoke 12 + waypoint_exit centre gate (wall_proximity removed)
+   waypoint_exit pays 0 while 0.40 <= gear x < 0.55 and |y| >= 0.30 (gate_x 0.55, gate_x_lo 0.40, max_abs_y 0.30);
+   outside that band unchanged. A first launch gated all of x < 0.55 (would also have cut the exit pay on the way to
+   the peg at y > 0.3); stopped after ~2 min, run dir 2026-11-08_20-00-04_place_exitctr_smoke (not used).
+   Run: 2026-11-08_20-01-33_place_exitband_smoke. vloss max 23.6 / 12.2, no nan/inf, blow-ups 0 (training and
+   rollout). Drop alert at it 3716 (last-25 0.609).
+                                   smoke12   smoke13   smoke14
+   out of shelf 1 ever             22.7%     17.6%     15.2%
+   rollout drop                    19.1%     20.7%     27.0%
+   log drop (it 50-100)            0.455     0.472     0.488
+   xy < 3 cm of peg                 2.0%      0.8%      0.8%
+   front-edge strike before drop   7 (12%)   6 (13%)   8 (21% of exits)
+   envs with held front-edge +y wall contact   22 / 25 / 28
+   exit y p50; exits with |y| < 0.30           0.48, 2 / 0.45, 1 / 0.46, 0
+   held steps truly behind the base (x < -0.3) 0 / 0 / 0
+   Drops (69): in shelf 1 26 (12 opened the hand there), turning 18, near shelf 2 8, entrance 5, behind-class 4
+   (over the base, not behind), wrong side 4, never held 4.
+   -> no exit through the middle at all; removing the corner-cutting pay only cut exits. Across smokes 5-14 the held
+      gear sits at y ~0.3 in shelf 1 and leaves at y ~0.45 whatever the shaping (route, narrow pull, ramp, centring
+      +3, wall cost -5, exit gate). 100 iterations may be too short to unlearn this.
+
+28. Main run (11-08): smoke-12 config, 300 it from model_3625
+   Config reverted to smoke 12 (exit centre gate removed); params/env.yaml rewards/actions/terminations/observations/
+   events/commands/scene identical to the smoke-12 run. Run: 2026-11-08_20-45-43_place_main12 (2019 s).
+   Training log: drop rate peaked ~0.73 (it ~3730), then ~0.50-0.56; robot_blowup 0.1-0.4% of episodes per window;
+   no nan/inf; value loss 20-60 with one spike 519 (it 3799). Drop alert (> 0.45 last 25) at it 3711.
+   Progress terms rose through the run (it 3875-3923: wp_exit 3.16, wp_turn 2.65, carry 2.48).
+   Deterministic rollouts (256 envs; contact rollout for corner / exit y / behind):
+     ckpt  seed  out    drop   blowup  peg<3cm  <4mm   corner(% exits)  exit y p50  behind held steps/drops
+     3675   7    1.6%   13.7%  0.0%     0.0%   0.0%    2/4               0.44       0/0
+     3700   7   52.7%   45.3%  1.2%     0.0%   0.0%   29/135 (21%)       0.43       0/2
+     3725   7   26.2%   19.9%  0.0%     2.4%   0.0%    5/67  (7%)        0.47       0/1
+     3750   7   29.7%   26.2%  0.0%     2.4%   0.0%   19/76  (25%)       0.47       0/0
+     3775   7   46.9%   33.2%  2.0%     0.0%   0.0%   30/120 (25%)       0.46       0/0
+     3800   7   22.7%   16.0%  0.0%     0.8%   0.0%   10/58  (17%)       0.49       0/0
+     3825   7   42.6%   27.0%  0.8%     2.0%   0.0%   19/109 (17%)       0.44       0/0
+     3850   7   41.8%   32.8%  0.0%     2.8%   0.0%   24/107 (22%)       0.47       0/0
+     3875   7   41.4%   32.4%  0.8%    16.6%   1.2%   27/106 (25%)       0.47       0/0
+     3875  42   41.4%   37.9%  0.0%    18.0%   0.4%   32/106 (30%)       0.46       0/0
+     3900   7   53.9%   43.8%  0.0%    16.2%   1.6%   24/138 (17%)       0.45       0/0
+     3900  42   49.2%   34.8%  0.4%    19.2%   2.0%   31/126 (25%)       0.46       0/0
+     3924   7   58.2%   44.1%  0.0%    32.1%   2.8%   33/149 (22%)       0.43       0/0
+     3924  42   66.0%   37.5%  0.0%    34.1%   4.1%   18/169 (11%)       0.43       0/0
+   Best: model_3924 (last), both seeds: peg xy < 3 cm 33.1%, < 4 mm 3.5%, corner 16% of exits, drop 40.8%,
+   blow-up 0/512, no held step behind the base. Inserted 0 everywhere.
+   Blow-ups (rollouts 3700/3775/3825/3875/3900): released gear lying at the back of the shelf-2 floor, gripper
+   driven to the ground in front of shelf 2 (EE z 0.04-0.08) -> fingers forced past their range.
+   Peg approach still rising at the end of the run (3850 2.8% -> 3875 ~17% -> 3924 ~33%); exit y did not move
+   toward the centre (0.43-0.49 throughout).
