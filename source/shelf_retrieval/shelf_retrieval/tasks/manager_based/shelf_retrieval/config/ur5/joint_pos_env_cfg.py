@@ -540,3 +540,9 @@ def _apply_place_reward(cfg):
         # drops came from the gear striking the front corner of the shelf-1 +y wall (x ~0.55)
         params={"x_out": 0.45, "target_azimuth": math.pi / 2, "finger_cfg": finger},
     )
+    # gripper below the shelf-floor top (z 0.20): main run 11-08 blow-ups came from the gripper driven under the
+    # shelf-2 floor / to the ground in front of it (EE z 0.00-0.08) after a gear released on the shelf-2 floor;
+    # normal grasps keep EE z >= 0.213 (rollouts of model_3900/3924). Full cost 5 cm below: -0.6 per step.
+    cfg.rewards.ee_below_floor = RewTerm(
+        func=mdp.place_ee_below_floor, weight=-30.0, params={"z_min": 0.20, "ramp": 0.05}
+    )

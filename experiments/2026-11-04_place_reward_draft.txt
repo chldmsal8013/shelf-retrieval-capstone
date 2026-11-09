@@ -466,3 +466,29 @@ Task: Isaac-ShelfRetrieval-Place-V0 = UR5ShelfRetrievalPlaceEnvCfg (subclass of 
    driven to the ground in front of shelf 2 (EE z 0.04-0.08) -> fingers forced past their range.
    Peg approach still rising at the end of the run (3850 2.8% -> 3875 ~17% -> 3924 ~33%); exit y did not move
    toward the centre (0.43-0.49 throughout).
+
+29. EE-floor run (11-09): main12 model_3924 + ee_below_floor cost, 300 it planned, auto-stopped at model_3975
+   ee_below_floor (place_ee_below_floor): clamp((0.20 - EE z) / 0.05, 0, 1), weight -30 (full cost -0.6 per step),
+   everywhere. Normal grasps keep EE z >= 0.213 (rollouts of model_3900/3924). Committed state before: 959c584.
+   Run: 2026-11-09_02-44-46_place_eefloor (resume model_3924; 256 envs, action_rate -0.005 checked in params).
+   Stop rule: rollout blow-up > 0. model_3975 (seed 7) had 1/256 -> training killed (last checkpoint model_4025).
+   Training log it 3924-4025: drop 0.42, robot_blowup 0.09-0.2% of episodes, vloss max 107, no nan/inf.
+   Gripper below the floor (model_3924 -> model_3975, seed 7): envs with EE z < 0.15 14 -> 2, steps < 0.20 4362 -> 94.
+     ckpt  seed  out    drop   blowup  peg<3cm  <4mm   corner(% exits)  exit y p50  behind
+     3925   7   60.2%  38.7%  0.0%    40.1%   4.9%   32/154 (21%)       0.43       0/0
+     3925  42   67.2%  37.1%  0.4%    33.6%   1.2%   22/172 (13%)       0.43       0/0
+     3950   7   75.0%  37.1%  0.0%    29.3%   3.6%   27/192 (14%)       0.42       0/0
+     3975   7   76.6%  38.7%  0.4%    25.5%   2.4%   16/196 (8%)        0.42       0/0
+     4000   7   74.2%  30.9%  0.0%    35.3%   0.4%   12/190 (6%)        0.42       0/0
+     4000  42   79.7%  30.9%  0.4%    34.1%   0.4%    9/204 (4%)        0.41       0/0
+     4025   7   75.0%  26.6%  0.0%    40.6%   1.6%   14/192 (7%)        0.41       0/0
+     4025  42   81.6%  22.7%  0.4%    47.2%   3.2%    7/209 (3%)        0.41       0/0
+   No checkpoint has 0 blow-ups on both seeds -> model_3924 (33.1%, 0/512) stays the result under the blow-up rule.
+   Best performance: model_4025, peg < 3 cm 43.9% (both seeds), < 4 mm 2.4%, drop 24.6%, corner 5%, blow-up 1/512.
+   New blow-up modes: (a) model_3975 s7 / 4025 s42: gear carried high (EE z 0.82-0.87) under the front edge of
+   the shelf-2 ceiling (z 0.85-0.87, y 0.55), gear slips, closing gripper strikes the ceiling slab; envs with
+   EE z > 0.80 at y > 0.5: 38 -> 96. (b) model_3925 s42: re-grasp of a gear on the shelf-2 floor, gripper at
+   z ~0.20 caught on the floor's front edge (y 0.55), fingers forced to -3.6 (not covered: EE not below 0.20).
+   Height check on model_3924 (11-09): "peg < 3 cm" is xy only. Envs with the held gear within 3 cm of the peg
+   (79 seed 7 / 84 seed 42): lowest gear z p10/p50/p90 0.60/0.62/0.65 and 0.61/0.63/0.65; none below z 0.35.
+   The gear hovers ~0.4 m above P_pre (z 0.245); lowering onto the peg is not learned yet.

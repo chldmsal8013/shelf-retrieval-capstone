@@ -221,7 +221,51 @@ extraction sweet spot) is smaller relative to a 62 mm gear; the large gear fills
 trained past 750 iter (their step sizes are 750-iter numbers); mass and finger bound are not separated; the
 medium-only and large-only bases are edited assets, not Factory originals.
 
+## Stage 3: Place task (gear from the shelf-1 floor onto a peg on shelf 2), 11-04 to 11-09
+
+Task: `Isaac-ShelfRetrieval-Place-V0`. Peg at (0, 0.70) on the shelf-2 floor (top z 0.20); pre-insert point
+P_pre = (0, 0.70, 0.245). Starts from the Stage-1 grasp policy (model_3625). Full record:
+`2026-11-04_place_reward_draft.txt` (sections 1-29).
+
+**Final (for the presentation): `2026-11-08_20-45-43_place_main12/model_3924.pt`**, deterministic rollouts,
+256 envs × seeds 7 + 42 (512 episodes):
+
+| Metric | model_3924 |
+|---|---|
+| gear held within 3 cm of the peg (xy) | **33.1%** (32.1 / 34.1) |
+| within 4 mm (xy) | 3.5% |
+| inserted on the peg | **0%** |
+| gear dropped | 40.8% |
+| physics blow-ups | **0 / 512** |
+| corner strikes (share of exits from shelf 1) | 16% |
+| held behind the robot base | 0 |
+
+Note on "within 3 cm": xy only. In those episodes the gear hovers at z 0.60-0.65 above the peg, ~0.4 m above
+P_pre (no episode got the held gear below z 0.35 near the peg). Lowering onto the peg is not learned yet.
+
+Fixed so far:
+- **Carrying the gear behind the robot:** hard action clips, shoulder_pan within ±120° of the reset pose and
+  shoulder_lift ≥ -95° (the arm could tip back over the top). Held steps behind the base: 49% of drops → 0.
+  Stage-1 floor grasp unaffected (88.3% pooled with the clips vs 87.9%).
+- **Gripper driven through the shelf floor / to the ground** (blow-up cause in the main run): EE height penalty
+  below z 0.20 (`ee_below_floor`, weight -30). Steps below the floor 4362 → 94 per 256 episodes. Tested by
+  fine-tuning from model_3924 (run `2026-11-09_02-44-46_place_eefloor`); that run auto-stopped at the first
+  check on a new blow-up type, and none of its checkpoints had 0 blow-ups on both seeds (best: model_4025,
+  43.9% within 3 cm, 1/512 blow-ups), so model_3924 stays the result.
+
+Still open:
+- **Corner strikes (16%):** gears hit the front edge of the shelf-1 +y wall on the way out; exit y stays at
+  0.41-0.49 under every shaping tried (exit waypoint, centring reward, wall-proximity cost, exit centre gate).
+- **Two blow-up causes left:** (a) gear carried high (EE z ~0.85) under the front edge of the shelf-2 ceiling,
+  gear slips and the closing gripper strikes the ceiling slab; (b) re-grasping a gear dropped on the shelf-2
+  floor, the gripper catches the floor's front edge at z ~0.20.
+- **Insertion is still 0%.**
+
 ## Next step (left open)
+
+- **Place (model_3924):** add a penalty for the gripper near the front edges of the shelf-2 ceiling and floor
+  (the two remaining blow-up causes), then continue training. After that: lowering onto the peg (the gear
+  hovers ~0.4 m above it) and the shelf-1 corner strikes.
 
 - **GearBase (closed at 26.2%):** the policy is still imprecise (median grasp ~3 cm from the extraction sweet spot,
   <1 cm on ~7.5% of attempts) and more iterations plateau (G7a). Further gains would need a different idea, e.g.

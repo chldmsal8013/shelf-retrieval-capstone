@@ -706,3 +706,16 @@ def place_waypoint_turn(
     az = torch.atan2(p[:, 1], p[:, 0])
     shape = 1.0 - (az - target_azimuth).abs() / target_azimuth
     return (held & (p[:, 0] < x_out)).float() * torch.clamp(shape, 0.0, 1.0)
+
+
+def place_ee_below_floor(
+    env: ManagerBasedRLEnv,
+    z_min: float,
+    ramp: float,
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """Gripper (EE frame) below the shelf-floor height: 0 at z >= z_min, rising linearly to 1 at z_min - ramp (env
+    frame, everywhere). Use with a negative weight."""
+    ee = env.scene[ee_frame_cfg.name]
+    z = ee.data.target_pos_w[..., 0, 2] - env.scene.env_origins[:, 2]
+    return torch.clamp((z_min - z) / ramp, 0.0, 1.0)
