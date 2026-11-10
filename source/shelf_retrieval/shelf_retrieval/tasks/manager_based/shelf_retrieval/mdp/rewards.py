@@ -719,3 +719,18 @@ def place_ee_below_floor(
     ee = env.scene[ee_frame_cfg.name]
     z = ee.data.target_pos_w[..., 0, 2] - env.scene.env_origins[:, 2]
     return torch.clamp((z_min - z) / ramp, 0.0, 1.0)
+
+
+def action_accel_l2(env: ManagerBasedRLEnv, num_dims: int = 6) -> torch.Tensor:
+    """Squared second difference of the policy actions, sum over the first num_dims (arm) dims:
+    |a_t - 2 a_{t-1} + a_{t-2}|^2. Targets step-to-step back-and-forth (jitter) more than steady motion.
+    0 for the first 2 steps of an episode (no valid history). Use with a negative weight."""
+    a = env.action_manager.action[:, :num_dims]
+    p = env.action_manager.prev_action[:, :num_dims]
+    pp = getattr(env, "_action_accel_prev2", None)
+    if pp is None:
+        pp = p.clone()
+    val = ((a - 2.0 * p + pp) ** 2).sum(dim=1)
+    val = torch.where(env.episode_length_buf <= 2, torch.zeros_like(val), val)
+    env._action_accel_prev2 = p.clone()
+    return val

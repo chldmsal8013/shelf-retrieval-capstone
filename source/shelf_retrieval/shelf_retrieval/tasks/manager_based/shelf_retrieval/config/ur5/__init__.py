@@ -27,6 +27,7 @@ gym.register(
 for _name, _cls in [
     ("Home-V2", "UR5ShelfRetrievalHomeV2EnvCfg"),
     ("Pregrasp-V2", "UR5ShelfRetrievalPregraspV2EnvCfg"),
+    ("Pregrasp-V2-Smooth", "UR5ShelfRetrievalPregraspV2SmoothEnvCfg"),
 ]:
     gym.register(
         id=f"Isaac-ShelfRetrieval-{_name}-UR5-v0",

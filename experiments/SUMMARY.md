@@ -2,8 +2,9 @@
 
 Task: `Isaac-ShelfRetrieval-Pregrasp-V2-UR5-v0` (rsl_rl PPO). Runs live in `logs/rsl_rl/shelf_retrieval_ur5/`.
 
-**Stage 1 (gear on the shelf floor) final result: `2026-11-01_19-59-17_ft_thick_blowguard_actrate5e-3/model_3625.pt`: 10-step sustained grasp 87.9% on the thick-wall shelf, 0 physics blow-ups in 512 episodes.**
-Video: `/tmp/grasp_FINAL_model3625_87.9pct.mp4` (copy of that run's `videos/play/rl-video-step-0.mp4`).
+**Stage 1 (gear on the shelf floor) final result: `2026-11-09_21-01-38_ft_smooth_ema05/model_3725.pt` (task `Isaac-ShelfRetrieval-Pregrasp-V2-Smooth-UR5-v0`): 10-step sustained grasp 91.6% pooled (91.1 / 91.9, 2057 episodes), up from 87.9% (model_3625), with smoother arm motion.** It is model_3625 fine-tuned 300 iterations with an EMA low-pass filter on the arm joint targets (alpha 0.5) and an action-acceleration penalty (-0.005); see the smoothness section below.
+Previous final (before the smoothness fine-tune): `2026-11-01_19-59-17_ft_thick_blowguard_actrate5e-3/model_3625.pt`: 87.9%, 0 physics blow-ups in 512 episodes.
+Video (model_3625): `/tmp/grasp_FINAL_model3625_87.9pct.mp4` (copy of that run's `videos/play/rl-video-step-0.mp4`).
 
 How the last two gains differ:
 
@@ -11,9 +12,27 @@ How the last two gains differ:
 |---|---|---|---|
 | **72.1% → 83.5%** | **same policy (model_3249), no retraining** | **shelf walls/floor 2 cm → 8 cm** | environment fix only |
 | **83.5% → 87.9%** | **fine-tuned 3249 → 3625 (retraining)** | thick walls + robot_blowup termination | includes retraining |
+| **87.9% → 91.6%** | **fine-tuned 3625 → 3725 (retraining)** | + EMA filter on arm targets (alpha 0.5) + action-acceleration penalty | includes retraining |
 
 The thin-wall numbers (≤ 72.1%) and the thick-wall numbers (≥ 83.5%) come from different environments.
 Under the final code (with robot_blowup), model_3249 measures 83.1%, so the fine-tune gain is +4.8pp (z 4.4).
+
+## Stage 1 smoothness fine-tune (11-10, professor feedback "smoother motion")
+
+Record: `2026-11-04_place_reward_draft.txt` section 34. Code: `mdp/actions.py` (`EMAJointPositionAction`: arm joint target = 0.5 · new + 0.5 · previous, about 20 ms lag, first step of each episode unfiltered) and `rewards.action_accel_l2` (|a_t − 2a_{t−1} + a_{t−2}|², arm dims). The base tasks are unchanged; the filter and penalty live only in the Smooth task.
+
+- Filter at eval time only on model_3625 (no retraining): smoother, but sustained grasp fell 87.9% → 82.2%.
+- Fine-tune with the filter in the loop: run `2026-11-09_21-01-38_ft_smooth_ema05`, 300 iterations from model_3625, 256 envs, action_rate −0.005. Training log: 0 blow-ups, no NaN/inf. Seed 42 sweep 84.6–91.7%; best **model_3725 91.6% pooled** (momentary 98.6%). Blow-up envs were not counted separately in the eval of model_3725.
+
+| Metric (arm joints, dt 0.02) | model_3625 (no filter) | model_3725 |
+|---|---|---|
+| joint acceleration rms while holding | 48 rad/s² | 35 |
+| velocity reversals while holding, per joint | 4.4 /s | 2.6 |
+| oscillating share of joint velocity while holding | 0.59 | 0.46 |
+| EE jerk rms while holding | 1192 m/s³ | 954 |
+| joint acceleration rms / reversals while reaching | 105 rad/s² / 12.8 /s | 89 / 10.0 |
+
+Reaching for the gear is still jittery (~10 reversals per second per joint).
 
 ## How to read the numbers
 

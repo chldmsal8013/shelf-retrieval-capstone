@@ -235,6 +235,23 @@ class UR5ShelfRetrievalPregraspV2EnvCfg(UR5ShelfRetrievalPregraspEnvCfg):
 
 
 @configclass
+class UR5ShelfRetrievalPregraspV2SmoothEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg):
+    """Floor task + smoother arm motion (11-10, professor feedback): EMA low-pass filter on the arm joint targets
+    (alpha 0.5, ~20 ms lag) and a penalty on the second difference of the arm actions. Eval-time EMA 0.5 on model_3625
+    (no retraining): arm action change while holding 2.2 -> 0.4, sustained grasp 87.9% -> 82.2% (pooled); this env is
+    for fine-tuning with the filter in the loop. Observations unchanged (last_action = raw policy action)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        a = self.actions.arm_action
+        self.actions.arm_action = mdp.EMAJointPositionActionCfg(
+            asset_name=a.asset_name, joint_names=a.joint_names, scale=a.scale,
+            use_default_offset=a.use_default_offset, clip=a.clip, alpha=0.5,
+        )
+        self.rewards.action_accel = RewTerm(func=mdp.action_accel_l2, weight=-0.005, params={"num_dims": 6})
+
+
+@configclass
 class UR5ShelfRetrievalPregraspGearBaseEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg):
     """Pre-grasp reset + reward v2 + gear pre-inserted on GearBase axis (no pose randomization)."""
 
