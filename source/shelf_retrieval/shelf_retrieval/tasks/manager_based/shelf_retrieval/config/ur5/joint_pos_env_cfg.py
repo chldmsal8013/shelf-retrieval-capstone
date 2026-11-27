@@ -858,3 +858,99 @@ class UR5ShelfRetrievalPlaceCarryTiltEnvCfg(UR5ShelfRetrievalPlaceEnvCfg):
                 prm.pop("x_min", None)
                 prm["gate_radius"] = 0.03
                 prm["x_off"] = PLACE_X_OUT
+
+
+# ================= low-start Place on the 3-axle base (11-26, notes experiments/2026-11-26_large_3axle.md) =================
+# Base: assets/factory_gear_base_3axle_chamfer.usd (scripts/make_gear_base_3axle_chamfer.py): Factory plate, all three
+# axles replaced by the thin chamfered axle (r 3.25 mm, 5 mm cone to r 1.5 mm, top 45 mm above the base origin, as
+# PLACE_PEG_USD), spacing widened 5 mm (large -55.5 / small +35.5 mm from medium, tooth gaps 3.5 mm). Turned 0 deg
+# (axle line along world x, large axle on the -x side), base origin (-0.02025, 0.62, 0.30): medium axle at (0, 0.62) =
+# PLACE_PEG_XY, large axle at (-0.0555, 0.62), small axle at (0.0355, 0.62). Axle top / seat / band heights as PLACE_PEG_USD.
+PLACE_3AX_BASE_USD = os.path.join(_ASSETS, "factory_gear_base_3axle_chamfer.usd")
+PLACE_3AX_BASE_POS = (-0.02025, PLACE_PEG_POS[1], PLACE_PEG_POS[2])
+PLACE_3AX_AXLE_XY = {"large": (-0.0555, PLACE_PEG_POS[1]), "medium": (0.0, PLACE_PEG_POS[1]), "small": (0.0355, PLACE_PEG_POS[1])}
+# large-axle start poses: the 21 large-gear start poses shifted -55.5 mm in world x (same gripper orientation, local IK,
+# scratchpad shift_poses.py), then settled in sim with the large gear (large_settle.py); band poses recorded by the scripted
+# insertion onto the large axle of this base (scripted_insert8.py --record_z 0.338..0.333)
+PLACE_LOWSTART_LARGE3AX_POSES = os.path.join(_ASSETS, "place_lowstart_large3ax_poses.json")
+PLACE_LOWSTART_LARGE3AX_BAND_POSES = os.path.join(_ASSETS, "place_lowstart_large3ax_band_poses.json")
+# default joint pose (joint_pos obs reference) = the medium low-start default pose (gear (0, 0.62, 0.50)) shifted -55.5 mm
+PLACE_LARGE3AX_DEFAULT_Q = (1.5265, -0.6652, -0.4864, -0.5489, -1.6887, 5.8362)
+# arm action offset (action 0) = upright pre-insertion pose over the large axle: median joint pose of the band poses
+# (as PLACE_LARGE_ARM_OFFSET for the single-axle peg): 377 poses, gear z 0.332-0.338, xy <= 1 mm of the large axle
+PLACE_LARGE3AX_ARM_OFFSET = (1.4822, -0.2171, -1.0946, -0.2678, -1.5661, 5.8312)
+_ARM_JOINTS = ("shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint")
+
+
+def _use_3axle_base(cfg):
+    cfg.scene.peg.spawn.usd_path = os.path.abspath(PLACE_3AX_BASE_USD)
+    cfg.scene.peg.init_state.pos = PLACE_3AX_BASE_POS
+    cfg.scene.peg.init_state.rot = (1.0, 0.0, 0.0, 0.0)
+
+
+def _retarget_peg(cfg, new_xy):
+    """Move every place target from PLACE_PEG_XY to new_xy: reward/observation params peg_xy and the P_pre targets
+    (same height), the release action's peg, the fixed command. Returns the changed (term, key) names."""
+    old_xy, old_pre = tuple(PLACE_PEG_XY), tuple(PLACE_PRE)
+    new_xy = tuple(new_xy); new_pre = (new_xy[0], new_xy[1], PLACE_PRE[2])
+    changed = []
+
+    def same(v, ref):
+        return isinstance(v, (tuple, list)) and len(v) == len(ref) and all(abs(float(a) - b) < 1e-9 for a, b in zip(v, ref))
+
+    for group in (cfg.rewards, cfg.observations.policy):
+        for name, term in vars(group).items():
+            params = getattr(term, "params", None)
+            if not isinstance(params, dict):
+                continue
+            for k, v in params.items():
+                if same(v, old_xy):
+                    params[k] = new_xy; changed.append(f"{name}.{k}")
+                elif same(v, old_pre):
+                    params[k] = new_pre; changed.append(f"{name}.{k}")
+    cfg.actions.gripper_action.peg_xy = new_xy
+    changed.append("actions.gripper_action.peg_xy")
+    r = cfg.commands.object_pose.ranges
+    r.pos_x, r.pos_y = (new_pre[0],) * 2, (new_pre[1],) * 2
+    changed.append("commands.object_pose.pos_x/pos_y")
+    return changed
+
+
+@configclass
+class UR5ShelfRetrievalPlaceLowStart3AxleEnvCfg(UR5ShelfRetrievalPlaceLowStartEnvCfg):
+    """Medium low-start (section 87 recipe, as Place-LowStart-V0) with the 3-axle base instead of the medium-only
+    peg. The medium axle sits at the same place (0, 0.62) and height, so targets, poses and band poses are unchanged;
+    the empty large / small axles are 55.5 / 35.5 mm to either side. Used to check model_325 on the new base."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        _use_3axle_base(self)
+
+
+@configclass
+class UR5ShelfRetrievalPlaceLowStartLarge3AxleEnvCfg(UR5ShelfRetrievalPlaceLowStartLargeEnvCfg):
+    """Large gear onto the large axle of the 3-axle base. Only the large gear is in the scene (no medium / small gear).
+    Same recipe as the medium low-start (section 87: rewards, observations, recentred arm action, latch with grace 18
+    and auto release within 4 mm / band 0.326-0.340 / tilt 10 deg, band starts 0.3) and the large-gear settings of
+    Place-LowStart-Large-V0 (centred large gear, 26 g, grasp_finger_lo 0.25, finger 0.266). All targets moved to the
+    large axle (-0.0555, 0.62); start / band poses, default pose and arm offset (action 0) are over the large axle."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        _use_3axle_base(self)
+        self.place_retargeted = _retarget_peg(self, PLACE_3AX_AXLE_XY["large"])
+        ev = self.events.reset_held_low.params
+        if not os.environ.get("SHELF_PLACE_LOWSTART_POSES"):
+            ev["poses_file"] = os.path.abspath(PLACE_LOWSTART_LARGE3AX_POSES)
+            if os.path.exists(PLACE_LOWSTART_LARGE3AX_BAND_POSES):
+                ev["band_poses_file"] = os.path.abspath(PLACE_LOWSTART_LARGE3AX_BAND_POSES)
+                ev["band_frac"] = float(os.environ.get("SHELF_PLACE_LOWSTART_BAND_FRAC", "0.3"))
+            else:  # band poses of the single-axle peg are 55.5 mm off this axle: no band starts until recorded
+                ev.pop("band_poses_file", None)
+                ev["band_frac"] = 0.0
+        self.scene.robot.init_state.joint_pos.update(dict(zip(_ARM_JOINTS, PLACE_LARGE3AX_DEFAULT_Q)))
+        self.actions.arm_action.offset = dict(zip(_ARM_JOINTS, PLACE_LARGE3AX_ARM_OFFSET))
+        # held large gear (21k-triangle SDF) in closed fingers x 256 envs overflowed the GPU collision stack at the
+        # simultaneous first reset ("collisionStackSize buffer overflow ... contacts dropped", up to ~149 MB requested,
+        # smoke test 11-26); default 2**26 -> 2**28
+        self.sim.physx.gpu_collision_stack_size = 2**28
