@@ -62,6 +62,7 @@ class LatchedReleaseJointPositionAction(JointPositionAction):
         self._where = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)  # 0 none, 1 band, 2 above, 3 away
         self._peg = torch.tensor(cfg.peg_xy, device=self.device)
         self._seated = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self._latch_t = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)  # episode step of the latch
 
     def process_actions(self, actions: torch.Tensor):
         super().process_actions(actions)
@@ -96,8 +97,13 @@ class LatchedReleaseJointPositionAction(JointPositionAction):
             above = centred & (p[:, 2] > self.cfg.band_z_max)
             where = torch.where(in_band, 1, torch.where(above, 2, 3))
             self._where = torch.where(new, where, self._where)
+            self._latch_t = torch.where(new, self._env.episode_length_buf, self._latch_t)
             self._latched |= new
         open_tgt = torch.full_like(self._processed_actions[:, 0], self.cfg.open_target)
+        if self.cfg.open_ramp_steps > 0:
+            # slow opening: from open_ramp_from on the latch step linearly to open_target over open_ramp_steps steps
+            fr = ((self._env.episode_length_buf - self._latch_t).float() / self.cfg.open_ramp_steps).clamp(0.0, 1.0)
+            open_tgt = self.cfg.open_ramp_from + (self.cfg.open_target - self.cfg.open_ramp_from) * fr
         self._processed_actions[:, 0] = torch.where(self._latched, open_tgt, self._processed_actions[:, 0])
         if self.cfg.latch_grace_steps > 0 or self.cfg.latch_max_xy is not None or self.cfg.auto_release:
             self._processed_actions[:, 0] = torch.where(
@@ -117,6 +123,7 @@ class LatchedReleaseJointPositionAction(JointPositionAction):
                 log["Latch/seated"] = sd.float().mean().item()
                 log["Latch/seated_after_band_latch"] = (sd & (w == 1)).float().mean().item()
         self._latched[ids] = False
+        self._latch_t[ids] = 0
         self._where[ids] = 0
         self._seated[ids] = False
 
@@ -128,6 +135,11 @@ class LatchedReleaseJointPositionActionCfg(JointPositionActionCfg):
     """Latch when the clipped target first goes below this (0.4: the widest opening that seats, section 71)."""
     open_target: float = 0.0
     """Target held after the latch (0 = fully open)."""
+    open_ramp_steps: int = 0
+    """If > 0, after the latch the target goes linearly from open_ramp_from (latch step) to open_target over this many
+    steps instead of jumping (0 = jump at once, the old behaviour)."""
+    open_ramp_from: float = 0.63
+    """Start of the opening ramp (0.63 = finger position holding the small gear)."""
     latch_grace_steps: int = 0
     """Steps at the start of each episode during which the latch is blocked and the target is grace_target (0 = off)."""
     grace_target: float = 0.8

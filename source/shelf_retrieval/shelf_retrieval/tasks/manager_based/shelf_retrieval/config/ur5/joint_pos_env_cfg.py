@@ -954,3 +954,54 @@ class UR5ShelfRetrievalPlaceLowStartLarge3AxleEnvCfg(UR5ShelfRetrievalPlaceLowSt
         # simultaneous first reset ("collisionStackSize buffer overflow ... contacts dropped", up to ~149 MB requested,
         # smoke test 11-26); default 2**26 -> 2**28
         self.sim.physx.gpu_collision_stack_size = 2**28
+
+
+# ================= low-start Place with the SMALL gear on the 3-axle base (11-26, notes experiments/2026-11-26_small_3axle.md) =================
+# Template: Place-LowStart-Large-3Axle-V0 (same rewards, latch / auto release, observations, action scale, collision stack).
+# Small gear: centred asset (scripts/make_gear_centered.py --gear small), 4.9 g (11-25 scripted mass test). Start poses: the
+# medium start poses with the small gear settled in the hand (fingers 0.629; scratchpad small_settle.py, 63/63 held), i.e.
+# over the medium axle, 16-56 mm from the small axle (as in the 11-25 scripted small test). Band poses: scripted insertion
+# onto the small axle of this env (scripted_insert_3axle.py --record_z 0.338..0.333).
+SMALL_GEAR_CENTERED_USD = os.path.join(_ASSETS, "factory_gear_small_centered.usd")
+PLACE_LOWSTART_SMALL3AX_POSES = os.path.join(_ASSETS, "place_lowstart_small3ax_poses.json")
+PLACE_LOWSTART_SMALL3AX_BAND_POSES = os.path.join(_ASSETS, "place_lowstart_small3ax_band_poses.json")
+PLACE_SMALL_FINGER = 0.629  # finger joint settled on the small gear
+# default joint pose (joint_pos obs reference) = the medium low-start default pose shifted +35.5 mm (over the small axle)
+PLACE_SMALL3AX_DEFAULT_Q = (1.3719, -0.6477, -0.5321, -0.5372, -1.6674, 5.6822)
+# arm action offset (action 0) = upright pre-insertion pose over the small axle: median joint pose of the band poses
+# (378 poses, gear z 0.332-0.338, xy <= 1 mm of the small axle, tilt <= 0.25 deg)
+PLACE_SMALL3AX_ARM_OFFSET = (1.3363, -0.2179, -1.0942, -0.2627, -1.5689, 5.7396)
+
+
+@configclass
+class UR5ShelfRetrievalPlaceLowStartSmall3AxleEnvCfg(UR5ShelfRetrievalPlaceLowStartEnvCfg):
+    """Small gear onto the small axle (0.0355, 0.62) of the 3-axle base. Only the small gear is in the scene. Same recipe
+    as Place-LowStart-Large-3Axle-V0; small-gear settings: centred small gear, 4.9 g, finger 0.629, start poses over the
+    medium axle with the small gear in hand. Only difference in the release: after the auto release the finger target
+    opens linearly from 0.63 to 0 over 25 steps (0.5 s) instead of at once (11-25 scripted: 4.9 g alone 61/63 at once,
+    63/63 with the 25-step ramp)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.object.spawn.usd_path = os.path.abspath(SMALL_GEAR_CENTERED_USD)
+        self.scene.object.spawn.mass_props.mass = 0.0049
+        _use_3axle_base(self)
+        self.place_retargeted = _retarget_peg(self, PLACE_3AX_AXLE_XY["small"])
+        ev = self.events.reset_held_low.params
+        ev["finger_pos"] = PLACE_SMALL_FINGER
+        if not os.environ.get("SHELF_PLACE_LOWSTART_POSES"):
+            ev["poses_file"] = os.path.abspath(PLACE_LOWSTART_SMALL3AX_POSES)
+            if os.path.exists(PLACE_LOWSTART_SMALL3AX_BAND_POSES):
+                ev["band_poses_file"] = os.path.abspath(PLACE_LOWSTART_SMALL3AX_BAND_POSES)
+                ev["band_frac"] = float(os.environ.get("SHELF_PLACE_LOWSTART_BAND_FRAC", "0.3"))
+            else:  # medium band poses hold the medium gear on another axle: no band starts until recorded
+                ev.pop("band_poses_file", None)
+                ev["band_frac"] = 0.0
+        self.scene.robot.init_state.joint_pos.update(dict(zip(_ARM_JOINTS, PLACE_SMALL3AX_DEFAULT_Q)))
+        if PLACE_SMALL3AX_ARM_OFFSET is not None:
+            self.actions.arm_action.offset = dict(zip(_ARM_JOINTS, PLACE_SMALL3AX_ARM_OFFSET))
+        self.actions.gripper_action.open_ramp_steps = 25
+        self.actions.gripper_action.open_ramp_from = 0.63
+        # large 3-axle env: 2**28; the small-gear smoke test (11-26) still overflowed once at the first reset (needed
+        # ~279 MB > 268 MB, "contacts dropped") -> 2**29
+        self.sim.physx.gpu_collision_stack_size = 2**29
