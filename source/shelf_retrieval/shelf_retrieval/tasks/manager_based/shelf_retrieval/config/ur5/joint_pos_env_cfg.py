@@ -1005,3 +1005,51 @@ class UR5ShelfRetrievalPlaceLowStartSmall3AxleEnvCfg(UR5ShelfRetrievalPlaceLowSt
         # large 3-axle env: 2**28; the small-gear smoke test (11-26) still overflowed once at the first reset (needed
         # ~279 MB > 268 MB, "contacts dropped") -> 2**29
         self.sim.physx.gpu_collision_stack_size = 2**29
+
+
+# ================= carry fine-tune with grasp-angle fixes (11-26, notes experiments/2026-11-26_large_carry.md) =================
+# Base = the env model_4123 was trained on: Place-CarryTilt-V0 with SHELF_CARRY_HOLD=orig, SHELF_CARRY_TILT=none (written out
+# here instead of read from env vars). Diagnosis (11-26, model_4123): the in-hand angle (gear axis vs gripper approach
+# axis) is set at the grasp and the lift and does not change during the turn or the deceleration; ~96 % of grasps (medium
+# and large) start by knocking the gear over: an inner finger hits the gear rim ~18 mm up while the EE sweeps sideways at
+# ~1.2 m/s about 40 mm above the gear root with the fingers half closed. The policy has no gear-orientation input.
+# Fixes: (1) gear axis observation (3, appended last: checkpoints need the first layer widened, scratchpad widen_ckpt.py);
+# (2) in-hand angle cost while the gear is held and lifted (whole carry); (3) horizontal EE speed cost near a gear still on
+# the floor and not held. No tip penalty / termination: tipping happens before ~96 % of grasps, also the medium grasps
+# that end flat, so it would penalise the policy's only grasp strategy rather than the outcome (in-hand angle).
+CARRYFIX_INHAND_W = -2.5  # x angle/90 per step: 80 deg -> -2.2/step (< grasp_hold 3 inside shelf 1, so holding stays positive)
+CARRYFIX_SPEED_W = -5.0  # x (v_h - 0.3 m/s): the diagnosed 1.2 m/s sweep -> -4.5/step for the few steps near the gear
+
+
+@configclass
+class UR5ShelfRetrievalPlaceCarryFixEnvCfg(UR5ShelfRetrievalPlaceEnvCfg):
+    """Place (full carry) with the model_4123 hold terms (main12: grasp_hold everywhere, lifting terms out of shelf 1 and off
+    within 3 cm of the peg) + gear-axis observation + in-hand angle cost + pre-grasp approach-speed cost. Medium gear."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        # = Place-CarryTilt-V0, SHELF_CARRY_HOLD=orig, SHELF_CARRY_TILT=none (model_4123)
+        self.rewards.grasp_hold.func = mdp.object_grasped
+        self.rewards.grasp_hold.params.pop("x_min", None)
+        for _name in ("lifting_object", "grasp_lift_progress"):
+            prm = getattr(self.rewards, _name).params
+            prm.pop("x_min", None)
+            prm["gate_radius"] = 0.03
+            prm["x_off"] = PLACE_X_OUT
+        finger = SceneEntityCfg("robot", joint_names=["finger_joint"])
+        self.observations.policy.gear_axis = ObsTerm(func=mdp.object_axis_in_robot_root_frame)
+        self.rewards.inhand_angle = RewTerm(func=mdp.place_inhand_angle_held, weight=CARRYFIX_INHAND_W, params={"finger_cfg": finger})
+        self.rewards.approach_speed = RewTerm(func=mdp.place_approach_speed, weight=CARRYFIX_SPEED_W, params={"finger_cfg": finger})
+
+
+@configclass
+class UR5ShelfRetrievalPlaceCarryFixLargeEnvCfg(UR5ShelfRetrievalPlaceCarryFixEnvCfg):
+    """As Place-CarryFix-V0 with the large gear: centred large gear USD, 26 g, grasp check finger lower bound 0.25 (as the
+    other large envs: the large gear is held at finger 0.27-0.60 by model_4123)."""
+
+    grasp_finger_lo: float = 0.25
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.object.spawn.usd_path = os.path.abspath(LARGE_GEAR_CENTERED_USD)
+        self.scene.object.spawn.mass_props.mass = 0.026

@@ -1053,3 +1053,58 @@ def action_raw_excess(
     never opens the gripper). This keeps the raw output near the clip, where exploration noise still reaches it."""
     raw = env.action_manager.get_term(action_name).raw_actions
     return torch.sum(torch.clamp(raw.abs() - threshold, min=0.0) ** 2, dim=1)
+
+
+# ======================= large-gear carry fine-tune terms (11-26, experiments/2026-11-26_large_carry.md) =======================
+def _inhand_deg(env: ManagerBasedRLEnv, object_cfg: SceneEntityCfg, ee_frame_cfg: SceneEntityCfg) -> torch.Tensor:
+    """Angle (deg) between the gear axis and the gripper approach axis, sign-free (0 = gear flat between the fingers)."""
+
+    def zax(q):  # body z axis in world, quat (w, x, y, z)
+        w, x, y, z = q.unbind(-1)
+        return torch.stack([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], -1)
+
+    c = (zax(env.scene[object_cfg.name].data.root_quat_w) * zax(env.scene[ee_frame_cfg.name].data.target_quat_w[:, 0, :])).sum(-1)
+    return torch.rad2deg(torch.acos(c.abs().clamp(max=1.0)))
+
+
+def place_inhand_angle_held(
+    env: ManagerBasedRLEnv,
+    finger_cfg: SceneEntityCfg,
+    min_height: float = 0.215,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """In-hand angle / 90 (0..1) while the gear is held (v2.1 grasp mask) and lifted above min_height, else 0. Use with a
+    negative weight: a cost for every carried step with the gear off the gripper axis."""
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    lifted = env.scene[object_cfg.name].data.root_pos_w[:, 2] > min_height
+    return torch.where(held & lifted, _inhand_deg(env, object_cfg, ee_frame_cfg) / 90.0, torch.zeros(env.num_envs, device=env.device))
+
+
+def place_approach_speed(
+    env: ManagerBasedRLEnv,
+    finger_cfg: SceneEntityCfg,
+    radius: float = 0.06,
+    v_free: float = 0.3,
+    floor_z: float = 0.23,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """Horizontal EE speed above v_free (m/s) while the EE point is within `radius` (xy) of a gear that is still on the
+    floor (root z < floor_z) and not held. Use with a negative weight. EE speed from the EE point's position change per
+    control step (cached once per step; 0 on the first step of an episode)."""
+    ee = env.scene[ee_frame_cfg.name].data.target_pos_w[:, 0, :]
+    st = getattr(env, "_ee_speed_cache", None)
+    step = env.common_step_counter
+    if st is None or st["prev"].shape[0] != env.num_envs:
+        st = {"prev": ee.clone(), "step": -1, "v": torch.zeros(env.num_envs, device=env.device)}
+    if st["step"] != step:
+        v = torch.norm((ee - st["prev"])[:, :2], dim=1) / env.step_dt
+        v = torch.where(env.episode_length_buf <= 1, torch.zeros_like(v), v)
+        st.update(prev=ee.clone(), step=step, v=v)
+        env._ee_speed_cache = st
+    obj = env.scene[object_cfg.name]
+    near = torch.norm((ee - obj.data.root_pos_w)[:, :2], dim=1) < radius
+    on_floor = obj.data.root_pos_w[:, 2] < floor_z
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    return torch.where(near & on_floor & ~held, (st["v"] - v_free).clamp(min=0.0), torch.zeros_like(st["v"]))

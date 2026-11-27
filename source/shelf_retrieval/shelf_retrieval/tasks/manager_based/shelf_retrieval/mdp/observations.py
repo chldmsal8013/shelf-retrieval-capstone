@@ -45,3 +45,19 @@ def object_peg_xy_offset(
     obj: RigidObject = env.scene[object_cfg.name]
     off = obj.data.root_pos_w[:, :2] - env.scene.env_origins[:, :2] - torch.tensor(peg_xy, device=env.device)
     return torch.clamp(off * scale, -clip, clip)
+
+
+def object_axis_in_robot_root_frame(
+    env: ManagerBasedRLEnv,
+    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+) -> torch.Tensor:
+    """Unit vector of the object's z axis (gear axis) in the robot's root frame, (num_envs, 3). Sign-dependent
+    (upside-down gear -> z ~ -1); flat gear -> (0, 0, 1). Added 11-26 for the large-gear carry env."""
+    from isaaclab.utils.math import quat_apply, quat_apply_inverse
+
+    robot: RigidObject = env.scene[robot_cfg.name]
+    obj: RigidObject = env.scene[object_cfg.name]
+    ez = torch.zeros(env.num_envs, 3, device=env.device); ez[:, 2] = 1.0
+    axis_w = quat_apply(obj.data.root_quat_w, ez)
+    return quat_apply_inverse(robot.data.root_quat_w, axis_w)
