@@ -1053,3 +1053,26 @@ class UR5ShelfRetrievalPlaceCarryFixLargeEnvCfg(UR5ShelfRetrievalPlaceCarryFixEn
         super().__post_init__()
         self.scene.object.spawn.usd_path = os.path.abspath(LARGE_GEAR_CENTERED_USD)
         self.scene.object.spawn.mass_props.mass = 0.026
+
+
+@configclass
+class UR5ShelfRetrievalPlaceCarryFixSmallEnvCfg(UR5ShelfRetrievalPlaceCarryFixEnvCfg):
+    """As Place-CarryFix-V0 with the small gear (11-27, notes experiments/2026-11-27_small_carry.md): centred small gear
+    USD, 4.9 g. Resumed from the medium CarryFix model_4600.
+
+    grasp_finger_lo 0.50 (default 0.30): the small gear (22 mm) is held at finger 0.55-0.67 (p10-p99, medium CarryFix
+    model_4600 diagnosis); at 0.30-0.50 the fingers are 30-55 mm apart and touch nothing, but the gear lies within the
+    10 cm grasp-check radius, so with 0.30 the grasp mask was set in 99 % of envs while 51 % lifted the gear. 0.50 keeps
+    92 % of the physically held steps. Upper bound 0.70 kept (0.1 % of held steps above it).
+    Gripper action unchanged (target 0.4 + 0.4 a, clip 0-0.8): closing to 0.8 squeezes the small gear by ~0.2 beyond
+    contact, about the same margin as the medium gear (held ~0.5); a different mapping would change what the resumed
+    policy's gripper output means."""
+
+    grasp_finger_lo: float = 0.50
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.object.spawn.usd_path = os.path.abspath(SMALL_GEAR_CENTERED_USD)
+        self.scene.object.spawn.mass_props.mass = 0.0049
+        # small gear on Place-V0 overflowed the default stack (needed ~67 MB at 256 envs, 11-26 grasp test)
+        self.sim.physx.gpu_collision_stack_size = 2**28

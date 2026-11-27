@@ -1,0 +1,12 @@
+== model_6500 seed 42, release ramp: handed off 144 | bridge done 134 | released 60 | seated 60 (41.7% of hand-offs) | drops among handed off 1
+  in-hand at hand-off  0-15: n  32 | seated  90.6% | released  90.6% | bridge end tilt p50   0.4 xy mm   4.4 | not released: end z p50 0.489 xy mm   2.1 tilt  24.8
+  in-hand at hand-off 15-30: n  24 | seated  58.3% | released  58.3% | bridge end tilt p50   0.2 xy mm  31.8 | not released: end z p50 0.579 xy mm  21.9 tilt  19.9
+  in-hand at hand-off 30-60: n  33 | seated  48.5% | released  48.5% | bridge end tilt p50   0.3 xy mm  11.4 | not released: end z p50 0.428 xy mm  13.4 tilt   3.1
+  in-hand at hand-off 60-91: n  55 | seated   1.8% | released   1.8% | bridge end tilt p50   2.4 xy mm  71.2 | not released: end z p50 0.420 xy mm  28.0 tilt  11.1
+  released but not seated: 0
+== model_6500 seed 42, release noramp: handed off 143 | bridge done 133 | released 60 | seated 57 (39.9% of hand-offs) | drops among handed off 1
+  in-hand at hand-off  0-15: n  31 | seated  90.3% | released  93.5% | bridge end tilt p50   0.4 xy mm   4.4 | not released: end z p50 0.496 xy mm  18.7 tilt  12.5
+  in-hand at hand-off 15-30: n  25 | seated  52.0% | released  56.0% | bridge end tilt p50   0.2 xy mm  31.8 | not released: end z p50 0.591 xy mm  44.0 tilt  15.2
+  in-hand at hand-off 30-60: n  34 | seated  44.1% | released  47.1% | bridge end tilt p50   0.3 xy mm  11.4 | not released: end z p50 0.434 xy mm  14.4 tilt   8.3
+  in-hand at hand-off 60-91: n  53 | seated   1.9% | released   1.9% | bridge end tilt p50   1.9 xy mm  70.7 | not released: end z p50 0.436 xy mm  16.8 tilt  10.8
+  released but not seated: 3

@@ -1,0 +1,4 @@
+small gear resting (EE > 8 cm away): root z p1/50/99 [0.195  0.2128 0.3178] | tilt > 60 deg share 72%
+z > 0.215: envs with a 10-step hold  33.6% | env mask on those steps  94.8% | finger p10/50/90 [0.547 0.599 0.644]
+z > 0.23: envs with a 10-step hold  23.4% | env mask on those steps  98.1% | finger p10/50/90 [0.547 0.599 0.644]
+z > 0.25: envs with a 10-step hold  15.2% | env mask on those steps  99.9% | finger p10/50/90 [0.547 0.6   0.644]

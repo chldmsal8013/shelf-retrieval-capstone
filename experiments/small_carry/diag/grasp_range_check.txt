@@ -1,0 +1,18 @@
+small4600 finger while physically held (lifted, 6+ steps) p1/10/50/90/99 [0.238, 0.546, 0.595, 0.644, 0.668]
+small4600 env grasp mask true: steps 88753 | of those NOT physically held (gear z<0.215 or >5 cm): 83.5 %  finger there [0.304, 0.33, 0.416, 0.541, 0.634]
+small4600 envs whose mask is ever true 98.8 % vs physical grasp ever 51.2 %
+  lo 0.30: step-wise mask true 104974 | false (not phys)  85.4% | phys-held steps kept  97.8%
+  lo 0.45: step-wise mask true  45642 | false (not phys)  71.3% | phys-held steps kept  92.8%
+  lo 0.50: step-wise mask true  30410 | false (not phys)  59.0% | phys-held steps kept  91.6%
+  lo 0.52: step-wise mask true  25967 | false (not phys)  52.7% | phys-held steps kept  91.3%
+  lo 0.55: step-wise mask true  18646 | false (not phys)  45.9% | phys-held steps kept  75.9%
+  finger > 0.70 while physically held 0.1%; finger max overall 0.820
+small4123 finger while physically held (lifted, 6+ steps) p1/10/50/90/99 [0.386, 0.547, 0.595, 0.629, 0.722]
+small4123 env grasp mask true: steps 78050 | of those NOT physically held (gear z<0.215 or >5 cm): 77.9 %  finger there [0.305, 0.339, 0.439, 0.569, 0.663]
+small4123 envs whose mask is ever true 97.7 % vs physical grasp ever 38.7 %
+  lo 0.30: step-wise mask true  92790 | false (not phys)  81.0% | phys-held steps kept  96.7%
+  lo 0.45: step-wise mask true  50961 | false (not phys)  67.6% | phys-held steps kept  95.4%
+  lo 0.50: step-wise mask true  36912 | false (not phys)  56.2% | phys-held steps kept  95.0%
+  lo 0.52: step-wise mask true  32319 | false (not phys)  50.4% | phys-held steps kept  94.8%
+  lo 0.55: step-wise mask true  21990 | false (not phys)  48.9% | phys-held steps kept  66.2%
+  finger > 0.70 while physically held 2.9%; finger max overall 0.820

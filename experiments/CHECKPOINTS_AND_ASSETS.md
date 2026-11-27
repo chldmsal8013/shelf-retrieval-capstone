@@ -11,6 +11,7 @@ file lists where the final checkpoints are on the training machine and how to re
 | Small gear insertion (low start, 3-axle base) | `Isaac-ShelfRetrieval-Place-LowStart-Small-3Axle-V0` | `logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_18-11-10_place_small3ax_scratch/model_200.pt` | 100 % on 3 seeds, case c 100 % (`2026-11-26_small_3axle.md`) |
 | Large gear grasp + carry | `Isaac-ShelfRetrieval-Place-CarryFix-Large-V0` | `logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_21-31-57_carryfix_large/model_5700.pt` | full pipeline 46.6 % seated, mean of 3 seeds (`2026-11-27_large_carry.md`) |
 | Medium gear grasp + carry | `Isaac-ShelfRetrieval-Place-CarryFix-V0` | `logs/rsl_rl/shelf_retrieval_ur5/2026-11-27_01-35-39_carryfix_medium/model_4600.pt` | full pipeline 35.5 % seated, mean of 3 seeds (`2026-11-27_large_carry.md`) |
+| Small gear grasp + carry | `Isaac-ShelfRetrieval-Place-CarryFix-Small-V0` | `logs/rsl_rl/shelf_retrieval_ur5/2026-11-27_10-26-51_carryfix_small/model_6500.pt` | full pipeline 24.5 % seated, mean of 3 seeds (`2026-11-27_small_carry.md`) |
 
 Related inputs:
 - `logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_00-00-00_carryfix_init/model_4123.pt`: model_4123 with the first layer
