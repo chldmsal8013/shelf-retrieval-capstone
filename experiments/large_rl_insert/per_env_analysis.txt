@@ -1,0 +1,12 @@
+== rl: handed off 184 | seated 17 (9.2% of hand-offs) | released 6
+  in-hand at bridge end  0- 5 deg: n  42 | seated   2.4% | released   2.4% | end tilt p50  20.0 | end xy mm p50   1.3 | end z p50 0.356
+  in-hand at bridge end  5-10 deg: n  30 | seated  30.0% | released   3.3% | end tilt p50  12.7 | end xy mm p50   1.4 | end z p50 0.320
+  in-hand at bridge end 10-15 deg: n  21 | seated  19.0% | released   9.5% | end tilt p50  24.3 | end xy mm p50   3.8 | end z p50 0.320
+  in-hand at bridge end 15-30 deg: n  20 | seated   5.0% | released   0.0% | end tilt p50  48.9 | end xy mm p50   4.0 | end z p50 0.331
+  in-hand at bridge end 30-90 deg: n  71 | seated   2.8% | released   2.8% | end tilt p50  34.6 | end xy mm p50  49.0 | end z p50 0.335
+== scripted: handed off 181 | seated 131 (72.4% of hand-offs) | released 133
+  in-hand at bridge end  0- 5 deg: n  32 | seated  96.9% | released  96.9% | end tilt p50   0.0 | end xy mm p50   1.6 | end z p50 0.300
+  in-hand at bridge end  5-10 deg: n  38 | seated  97.4% | released 100.0% | end tilt p50   0.0 | end xy mm p50   1.6 | end z p50 0.300
+  in-hand at bridge end 10-15 deg: n  18 | seated  88.9% | released  88.9% | end tilt p50   0.0 | end xy mm p50   1.5 | end z p50 0.300
+  in-hand at bridge end 15-30 deg: n  26 | seated  88.5% | released  88.5% | end tilt p50   0.0 | end xy mm p50   1.4 | end z p50 0.300
+  in-hand at bridge end 30-90 deg: n  67 | seated  35.8% | released  37.3% | end tilt p50   0.3 | end xy mm p50   4.8 | end z p50 0.379
