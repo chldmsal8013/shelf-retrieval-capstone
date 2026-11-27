@@ -240,11 +240,11 @@ extraction sweet spot) is smaller relative to a 62 mm gear; the large gear fills
 trained past 750 iter (their step sizes are 750-iter numbers); mass and finger bound are not separated; the
 medium-only and large-only bases are edited assets, not Factory originals.
 
-## Stage 3: Place task (gear from the shelf-1 floor onto a peg on shelf 2), 11-04 to 11-09
+## Stage 3: Place task (gear from the shelf-1 floor onto a peg on shelf 2), 11-04 to 11-16
 
 Task: `Isaac-ShelfRetrieval-Place-V0`. Peg at (0, 0.70) on the shelf-2 floor (top z 0.20); pre-insert point
 P_pre = (0, 0.70, 0.245). Starts from the Stage-1 grasp policy (model_3625). Full record:
-`2026-11-04_place_reward_draft.txt` (sections 1-29).
+`2026-11-04_place_reward_draft.txt` (sections 1-59).
 
 **Final (for the presentation): `2026-11-08_20-45-43_place_main12/model_3924.pt`**, deterministic rollouts,
 256 envs × seeds 7 + 42 (512 episodes):
@@ -278,10 +278,76 @@ Still open:
 - **Two blow-up causes left:** (a) gear carried high (EE z ~0.85) under the front edge of the shelf-2 ceiling,
   gear slips and the closing gripper strikes the ceiling slab; (b) re-grasping a gear dropped on the shelf-2
   floor, the gripper catches the floor's front edge at z ~0.20.
-- **Insertion is still 0%.**
+- **Insertion is still 0%.** Diagnosed 11-12 to 11-16, next section.
+
+### Why insertion is 0%: low-start diagnosis, 11-12 to 11-16 (notes sections 45-59)
+
+Diagnostic task `Isaac-ShelfRetrieval-Place-LowStart-V0`: every episode starts with the gear already held just
+above the peg (gear z 0.46-0.55, within 2 cm in xy), so only the last step (lower, align, release) is left. Current
+geometry: peg axis (0, 0.62), seated gear root z 0.300, pre-insert point P_pre z 0.365. Three separate problems were
+stacked on top of each other.
+
+**1. Insertion was physically impossible with the original axle** (scripted closed-loop IK, no policy; 63 envs):
+
+| Axle | Seated | Why |
+|---|---|---|
+| Factory medium axle (r 4.75 mm, 0.25 mm radial clearance) | 0-1/63 | needs < 0.25 mm alignment (a free gear dropped on it only goes on at 0 mm offset); the arm holds 1-3 mm |
+| thinner (r 3.25 mm) + 5 mm cone tip | 6/63 | the 2F-85 fingertips reach 3.2 cm below the EE and hit the base plate before the gear reaches the axle |
+| + 2 cm taller axle, open the gripper once the gear is ~8 mm on | 61/63 | gear engages before the fingers touch the plate |
+| same, on the training config (+ `release_on_axle` reward) | **62/63** | |
+
+Asset: `scripts/make_gear_base_chamfer_peg.py` → `assets/factory_gear_base_medium_chamfer.usd` (top 0.045; Place
+and Place-LowStart only). PLACE_PRE moved up 2 cm with the axle.
+
+**2. Every holding reward became a parking spot.** Each time holding stopped paying in one place, the policy held
+the gear wherever it still paid (inserted 0 in every row):
+
+| Change (section) | Where the gear ended up |
+|---|---|
+| fine-tune from model_3924 (48) | climbed back to z 0.66-0.74, tilt 56-103° |
+| fresh policy, lifting reward off within 8 cm of the peg (49) | hovered 11-41 cm from the peg, still lifted |
+| lifting paid only inside shelf 1, like grasp_hold (50) | carried back into shelf 1 within ~20 steps |
+| no holding reward at all (51) | 97-100% dropped |
+| grasp_hold 0.5 anywhere, original noise (52) | 99-100% dropped |
+| from scratch, carry offset 0, drop penalty (53) | set down on the shelf-1 floor, still gripped |
+
+**3. Key finding: action 0 meant "go back to shelf 1".** The arm action is a joint-position target relative to the
+default joint pose (`use_default_offset`, scale 0.5), and that pose puts the EE at (0.75, 0, 0.30), inside shelf 1.
+Holding still above the peg needed a large, steady action (~+1.5 rad of shoulder pan) that a policy almost never
+samples, so every low-start run drifted back toward shelf 1 and the near-peg rewards were never seen. Fix (LowStart
+only): default joint pose = a start pose above the peg. Result: drops ~100% → 0%, gear held within 8 cm of the peg in
+58% of envs after 100 it (was 0), distance to the axle 9.2 → 1.7 cm by 300 it (sections 54-55).
+
+**Then: a hover above the axle.** `descend` paid a flat base of 20/step within 2 cm of the axle at any height or tilt,
+so the policy hovered at z 0.55 with the gripper tilted ~120°. Base now × height factor × tilt factor (LowStart only):
+hover 0.55 → 0.41, tilt 122° → 78°, then stuck again (section 56). Offline per-term reward at the two poses (section
+57): parked pose (z 0.41, 78°) 35.4/step, vertical at the same height 60.0, target (z 0.365, vertical) 70.7. No term
+favours the tilted pose; it is a local optimum carried over from the earlier policy.
+
+**Habit vs fresh start, same reward** (section 58, settled pose):
+
+| Run | Gear z | To axle | Gripper tilt |
+|---|---|---|---|
+| continue the tilted policy (model_350) +200 it | 0.417 | 1.6 cm | 78° → 90° |
+| from scratch, 300 it | 0.487 | 3.6 cm | 16° |
+| from scratch, 600 it (section 59, model_598) | 0.384 | 2.7 mm (< 4 mm in 80%) | 13° |
+
+The continued policy got more tilted; the fresh one learned a near-vertical approach and kept descending.
+
+**Current state** (`2026-11-16_16-10-38_place_lowbase_scr600/model_598.pt`, seeds 7 + 42): 0% drops, 0 blow-ups,
+gear centred within 4 mm of the axle in 80% of envs, gripper 13° from vertical, but held 1.9 cm above P_pre:
+**insertion still 0**. model_500 of the same run did go down onto the axle (2 releases on it) but lost 10-13% of gears
+pushed off-centre, and by model_598 it holds back above P_pre.
+
+LowStart-only config (Place unchanged): default joint pose above the peg, lifting_object / grasp_lift_progress 0,
+grasp_hold 0.5 (paid anywhere), carry_coarse outer_offset 0, drop penalty −1000, shaped descend base. LowStart
+policies do not transfer to Place (the action offset differs).
 
 ## Next step (left open)
 
+- **Place, insertion:** in LowStart, the last ~2 cm down and the release without the off-centre drops (e.g. a softer
+  drop penalty, or reward for staying centred while lowering). Then bring the default-pose lesson back to the full
+  Place task, where action 0 also returns the arm to shelf 1.
 - **Place (model_3924):** add a penalty for the gripper near the front edges of the shelf-2 ceiling and floor
   (the two remaining blow-up causes), then continue training. After that: lowering onto the peg (the gear
   hovers ~0.4 m above it) and the shelf-1 corner strikes.
