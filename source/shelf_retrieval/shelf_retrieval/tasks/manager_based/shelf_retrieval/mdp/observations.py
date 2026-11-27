@@ -32,3 +32,16 @@ def target_color_onehot(env: ManagerBasedRLEnv) -> torch.Tensor:
     """target_color command(0 또는 1)를 (num_envs, 2) 원-핫 텐서로 변환."""
     target_color = env.command_manager.get_command("target_color")
     return F.one_hot(target_color, num_classes=2).float()
+
+def object_peg_xy_offset(
+    env: ManagerBasedRLEnv,
+    peg_xy: tuple[float, float],
+    scale: float = 100.0,
+    clip: float = 5.0,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+) -> torch.Tensor:
+    """Gear xy minus the peg axis xy (env frame), times `scale`, clipped to +-clip (scale 100: 1 = 1 cm, so a 3 mm
+    offset reads 0.3 instead of a mm-scale difference of two ~0.6 m positions)."""
+    obj: RigidObject = env.scene[object_cfg.name]
+    off = obj.data.root_pos_w[:, :2] - env.scene.env_origins[:, :2] - torch.tensor(peg_xy, device=env.device)
+    return torch.clamp(off * scale, -clip, clip)

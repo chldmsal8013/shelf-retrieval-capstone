@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from isaaclab.assets import Articulation, RigidObject
-from isaaclab.managers import SceneEntityCfg
+from isaaclab.managers import ManagerTermBase, SceneEntityCfg
 from isaaclab.sensors import ContactSensor, FrameTransformer
 from isaaclab.utils.math import combine_frame_transforms
 
@@ -356,6 +356,17 @@ def object_grasped(
     return _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg).float()
 
 
+def object_grasped_in_shelf1(
+    env: ManagerBasedRLEnv,
+    x_min: float,
+    finger_cfg: SceneEntityCfg,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """object_grasped, paid only while the gear x >= x_min (inside shelf 1); 0 once it is out."""
+    return object_grasped(env, finger_cfg, object_cfg, ee_frame_cfg) * (_rel_pos(env, object_cfg)[:, 0] >= x_min).float()
+
+
 def object_lifted_and_grasped(
     env: ManagerBasedRLEnv,
     minimal_height: float,
@@ -455,22 +466,97 @@ def _peg_xy_dist(env: ManagerBasedRLEnv, peg_xy: tuple[float, float], object_cfg
     return torch.norm(_rel_pos(env, object_cfg)[:, :2] - torch.tensor(peg_xy, device=env.device), dim=1)
 
 
+def _zone_scale(env: ManagerBasedRLEnv, zone_scale, object_cfg: SceneEntityCfg) -> torch.Tensor | float:
+    """Hold-in-zone scale. zone_scale = (peg_x, peg_y, max_xy, z_min, z_max, scale): `scale` while the gear is within
+    max_xy of the peg axis with root z in [z_min, z_max] (the release band), else 1. None: 1.
+    Holding on in the release band then pays less than releasing (seated); hovering above it is unchanged.
+    Optional 7th element `grace` (steps): the scale applies only after more than `grace` consecutive steps in the
+    zone (first `grace` steps pay 1), so stepping into the band costs nothing and only staying there does."""
+    if zone_scale is None:
+        return 1.0
+    px, py, max_xy, z_min, z_max, scale = zone_scale[:6]
+    grace = int(zone_scale[6]) if len(zone_scale) > 6 else 0
+    # optional 8th element `sticky`: count total in-zone steps (never reset on leaving), and once past `grace` the scale
+    # applies for the rest of the episode wherever the gear is
+    sticky = bool(zone_scale[7]) if len(zone_scale) > 7 else False
+    z = _rel_pos(env, object_cfg)[:, 2]
+    in_zone = (_peg_xy_dist(env, (px, py), object_cfg) < max_xy) & (z >= z_min) & (z <= z_max)
+    if grace > 0:
+        # consecutive in-zone steps, updated once per control step (several terms call this), reset per episode
+        st = getattr(env, "_zone_count", None)
+        if st is None or st["count"].shape[0] != env.num_envs:
+            st = {"count": torch.zeros(env.num_envs, dtype=torch.long, device=env.device), "step": -1}
+            env._zone_count = st
+        if st["step"] != env.common_step_counter:
+            c = torch.where(env.episode_length_buf <= 1, torch.zeros_like(st["count"]), st["count"])
+            st["count"] = c + in_zone.long() if sticky else torch.where(in_zone, c + 1, torch.zeros_like(c))
+            st["step"] = env.common_step_counter
+        in_zone = (st["count"] > grace) if sticky else in_zone & (st["count"] > grace)
+    return torch.where(in_zone, torch.full_like(z, scale), torch.ones_like(z))
+
+
+def _vertical(env: ManagerBasedRLEnv, zero_deg: float | None, object_cfg: SceneEntityCfg) -> torch.Tensor | float:
+    """Gear-upright factor: (1 - tilt / zero_deg)^2, clamped at 0 (tilt = gear axis vs world z). None: 1.
+    E.g. zero_deg 30: 22.5 deg -> 0.06, 5 deg -> 0.69, 2 deg -> 0.87, still a pull toward vertical from 20+ deg."""
+    if zero_deg is None:
+        return 1.0
+    cos = torch.clamp(1.0 - 2.0 * (env.scene[object_cfg.name].data.root_quat_w[:, 1] ** 2 + env.scene[object_cfg.name].data.root_quat_w[:, 2] ** 2), -1.0, 1.0)
+    tilt = torch.rad2deg(torch.acos(cos))
+    return torch.clamp(1.0 - tilt / zero_deg, min=0.0) ** 2
+
+
+def _inhand(env: ManagerBasedRLEnv, zero_deg: float | None, object_cfg: SceneEntityCfg, ee_frame_cfg: SceneEntityCfg) -> torch.Tensor | float:
+    """Gear-in-grasp factor: (1 - a / zero_deg)^2, clamped at 0, a = angle between the gear axis and the gripper approach
+    axis (0 = gear flat between the fingers, as in the low-start grasp; sign-free). None: 1."""
+    if zero_deg is None:
+        return 1.0
+
+    def zax(q):  # body z axis in world, quat (w, x, y, z)
+        w, x, y, z = q.unbind(-1)
+        return torch.stack([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], -1)
+
+    c = (zax(env.scene[object_cfg.name].data.root_quat_w) * zax(env.scene[ee_frame_cfg.name].data.target_quat_w[:, 0, :])).sum(-1)
+    a = torch.rad2deg(torch.acos(c.abs().clamp(max=1.0)))
+    return torch.clamp(1.0 - a / zero_deg, min=0.0) ** 2
+
+
+def _progress(env: ManagerBasedRLEnv, key: str, phi: torch.Tensor, gamma: float | None) -> torch.Tensor:
+    """Progress (potential-based) form of a per-step term. gamma None: phi unchanged. Else gamma * phi_t - phi_(t-1), 0 on
+    the first step of an episode. Holding still then earns (gamma - 1) * phi <= 0 instead of phi per step, and the total
+    over an episode is about phi_end - phi_start, so losing the gear (phi -> 0) gives back what was gained."""
+    if gamma is None:
+        return phi
+    st = getattr(env, "_phi_prev", None)
+    if st is None:
+        st = env._phi_prev = {}
+    prev = st.get(key)
+    if prev is None or prev.shape != phi.shape:
+        prev = phi.detach().clone()
+    out = torch.where(env.episode_length_buf <= 1, torch.zeros_like(phi), gamma * phi - prev)
+    st[key] = phi.detach().clone()
+    return out
+
+
 def place_lifted_and_grasped(
     env: ManagerBasedRLEnv,
     minimal_height: float,
     finger_cfg: SceneEntityCfg,
     peg_xy: tuple[float, float],
-    gate_radius: float,
+    gate_radius: float | None = None,
     x_off: float | None = None,
     max_azimuth: float | None = None,
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    gate_outer: float | None = None,
+    x_min: float | None = None,
 ) -> torch.Tensor:
     """object_lifted_and_grasped, but 0 within gate_radius (xy) of the peg, so lowering onto the peg costs nothing,
     (with x_off) 0 while the gear x >= x_off (inside shelf 1), so holding the gear up in shelf 1 pays nothing, and
-    (with max_azimuth) 0 while the gear |azimuth| about the robot base > max_azimuth (behind the robot)."""
+    (with max_azimuth) 0 while the gear |azimuth| about the robot base > max_azimuth (behind the robot).
+    gate_outer: instead of the hard cut at gate_radius, fade linearly from 1 at gate_outer to 0 at gate_radius.
+    x_min: 0 while the gear x < x_min (out of shelf 1), as object_grasped_in_shelf1. gate_radius None: no peg cut."""
     lifted = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg, minimal_height=minimal_height)
-    return (lifted & _place_lift_gate(env, peg_xy, gate_radius, x_off, object_cfg, max_azimuth)).float()
+    return lifted.float() * _place_lift_gate(env, peg_xy, gate_radius, x_off, object_cfg, max_azimuth, gate_outer, x_min)
 
 
 def place_grasp_lift_progress(
@@ -479,27 +565,42 @@ def place_grasp_lift_progress(
     max_rise: float,
     finger_cfg: SceneEntityCfg,
     peg_xy: tuple[float, float],
-    gate_radius: float,
+    gate_radius: float | None = None,
     x_off: float | None = None,
     max_azimuth: float | None = None,
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    gate_outer: float | None = None,
+    x_min: float | None = None,
 ) -> torch.Tensor:
     """object_grasp_lift_progress, with the same gates as place_lifted_and_grasped."""
     prog = object_grasp_lift_progress(env, rest_height, max_rise, finger_cfg, object_cfg, ee_frame_cfg)
-    return prog * _place_lift_gate(env, peg_xy, gate_radius, x_off, object_cfg, max_azimuth).float()
+    return prog * _place_lift_gate(env, peg_xy, gate_radius, x_off, object_cfg, max_azimuth, gate_outer, x_min)
 
 
-def _place_lift_gate(env, peg_xy, gate_radius, x_off, object_cfg, max_azimuth=None) -> torch.Tensor:
-    """True where the lifting terms pay: farther than gate_radius (xy) from the peg, with x_off gear x < x_off, and
-    with max_azimuth gear |azimuth| about the robot base <= max_azimuth."""
-    ok = _peg_xy_dist(env, peg_xy, object_cfg) >= gate_radius
+def _peg_ramp(env, peg_xy, r_in, r_out, object_cfg) -> torch.Tensor:
+    """0 at gear xy distance <= r_in from the peg axis, rising linearly to 1 at >= r_out."""
+    return torch.clamp((_peg_xy_dist(env, peg_xy, object_cfg) - r_in) / (r_out - r_in), 0.0, 1.0)
+
+
+def _place_lift_gate(env, peg_xy, gate_radius, x_off, object_cfg, max_azimuth=None, gate_outer=None, x_min=None) -> torch.Tensor:
+    """Factor (0-1) for the lifting terms: 0 within gate_radius (xy) of the peg (with gate_outer: linear 0 -> 1 between
+    gate_radius and gate_outer instead of a hard cut), 0 with x_off while gear x >= x_off, 0 with max_azimuth while
+    gear |azimuth| about the robot base > max_azimuth, 0 with x_min while gear x < x_min; gate_radius None: no peg cut."""
+    if gate_radius is None:
+        f = torch.ones(env.num_envs, device=env.device)
+    elif gate_outer is None:
+        f = (_peg_xy_dist(env, peg_xy, object_cfg) >= gate_radius).float()
+    else:
+        f = _peg_ramp(env, peg_xy, gate_radius, gate_outer, object_cfg)
     p = _rel_pos(env, object_cfg)
     if x_off is not None:
-        ok &= p[:, 0] < x_off
+        f = f * (p[:, 0] < x_off).float()
+    if x_min is not None:
+        f = f * (p[:, 0] >= x_min).float()
     if max_azimuth is not None:
-        ok &= torch.atan2(p[:, 1], p[:, 0]).abs() <= max_azimuth
-    return ok
+        f = f * (torch.atan2(p[:, 1], p[:, 0]).abs() <= max_azimuth).float()
+    return f
 
 
 def place_carry(
@@ -509,11 +610,15 @@ def place_carry(
     finger_cfg: SceneEntityCfg,
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    zone_scale: tuple | None = None,
+    progress: float | None = None,
+    held_gate: bool = True,
 ) -> torch.Tensor:
     """While held: 1 - tanh(|gear - target| / std) (3D)."""
-    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    # held_gate False: computed from the gear pose alone (a gear released onto the axle keeps its value)
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg) | (not held_gate)
     d = torch.norm(_rel_pos(env, object_cfg) - torch.tensor(target, device=env.device), dim=1)
-    return held.float() * (1.0 - torch.tanh(d / std))
+    return _progress(env, "place_carry", held.float() * (1.0 - torch.tanh(d / std)) * _zone_scale(env, zone_scale, object_cfg), progress)
 
 
 def place_carry_staged(
@@ -528,6 +633,10 @@ def place_carry_staged(
     max_azimuth: float | None = None,
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    outer_offset: float = 0.0,
+    zone_scale: tuple | None = None,
+    progress: float | None = None,
+    held_gate: bool = True,
 ) -> torch.Tensor:
     """While held, outside shelf 1 (gear x < x_switch): 1 - tanh(|gear - target| / std).
 
@@ -539,12 +648,15 @@ def place_carry_staged(
     ramp > 0: between x_switch - ramp and x_switch the value blends linearly from outer to inner, so leaving the
     shelf away from the waypoint (e.g. along a side wall) has no step up.
     max_azimuth: 0 while the gear |azimuth| about the robot base > max_azimuth (behind the robot).
+    outer_offset: added to the outside-shelf-1 value (e.g. -0.5: holding far from the target costs per step, so just
+    holding on is worth less than getting closer).
     """
-    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    # held_gate False: computed from the gear pose alone (a gear released onto the axle keeps its value)
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg) | (not held_gate)
     g = _rel_pos(env, object_cfg)
     t = torch.tensor(target, device=env.device)
     w = torch.tensor(waypoint, device=env.device)
-    outer = 1.0 - torch.tanh(torch.norm(g - t, dim=1) / std)
+    outer = 1.0 - torch.tanh(torch.norm(g - t, dim=1) / std) + outer_offset
     if inner_std is None:
         inner = 1.0 - torch.tanh((torch.norm(g - w, dim=1) + torch.norm(w - t)) / std)
     else:
@@ -558,7 +670,7 @@ def place_carry_staged(
     ok = held
     if max_azimuth is not None:
         ok = ok & (torch.atan2(g[:, 1], g[:, 0]).abs() <= max_azimuth)
-    return ok.float() * val
+    return _progress(env, "place_carry_staged", ok.float() * val * _zone_scale(env, zone_scale, object_cfg), progress)
 
 
 def place_peg_align(
@@ -570,12 +682,18 @@ def place_peg_align(
     finger_cfg: SceneEntityCfg,
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    zone_scale: tuple | None = None,
+    progress: float | None = None,
+    held_gate: bool = True,
+    vertical_zero_deg: float | None = None,
+    inhand_zero_deg: float | None = None,
 ) -> torch.Tensor:
     """While held, within max_xy of the peg axis and below max_z: 1 - tanh(xy offset / std)."""
-    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    # held_gate False: computed from the gear pose alone (a gear released onto the axle keeps its value)
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg) | (not held_gate)
     xy = _peg_xy_dist(env, peg_xy, object_cfg)
     active = held & (xy < max_xy) & (_rel_pos(env, object_cfg)[:, 2] < max_z)
-    return active.float() * (1.0 - torch.tanh(xy / std))
+    return _progress(env, "place_peg_align", active.float() * (1.0 - torch.tanh(xy / std)) * _zone_scale(env, zone_scale, object_cfg) * _vertical(env, vertical_zero_deg, object_cfg) * _inhand(env, inhand_zero_deg, object_cfg, ee_frame_cfg), progress)
 
 
 def place_insert_depth(
@@ -587,18 +705,44 @@ def place_insert_depth(
     finger_cfg: SceneEntityCfg,
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    zone_scale: tuple | None = None,
+    progress: float | None = None,
+    held_gate: bool = True,
+    vertical_zero_deg: float | None = None,
+    inhand_zero_deg: float | None = None,
 ) -> torch.Tensor:
     """While held within max_xy of the axis: 0 at z_top, 1 at z_seat (gear root height)."""
-    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    # held_gate False: computed from the gear pose alone (a gear released onto the axle keeps its value)
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg) | (not held_gate)
     active = held & (_peg_xy_dist(env, peg_xy, object_cfg) < max_xy)
     depth = torch.clamp((z_top - _rel_pos(env, object_cfg)[:, 2]) / (z_top - z_seat), 0.0, 1.0)
-    return active.float() * depth
+    return _progress(env, "place_insert_depth", active.float() * depth * _zone_scale(env, zone_scale, object_cfg) * _vertical(env, vertical_zero_deg, object_cfg) * _inhand(env, inhand_zero_deg, object_cfg, ee_frame_cfg), progress)
 
 
 def _gear_tilt_cos(env: ManagerBasedRLEnv, object_cfg: SceneEntityCfg) -> torch.Tensor:
     """cos of the angle between the gear axis (body z) and world z: 1 - 2(qx^2 + qy^2) for q = (w, x, y, z)."""
     q = env.scene[object_cfg.name].data.root_quat_w
     return 1.0 - 2.0 * (q[:, 1] ** 2 + q[:, 2] ** 2)
+
+
+def place_release_open(
+    env: ManagerBasedRLEnv,
+    peg_xy: tuple[float, float],
+    max_xy: float,
+    z_min: float,
+    z_max: float,
+    action_name: str = "gripper_action",
+    target_open: float = 0.0,
+    target_closed: float = 0.8,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+) -> torch.Tensor:
+    """Release on the axle: with the gear within max_xy (xy) of the peg axis and its root z in [z_min, z_max] (partly on
+    the axle), pay how open the commanded finger target is: 1 at target_open, 0 at target_closed. Not grasp-gated."""
+    p = _rel_pos(env, object_cfg)
+    on_axle = (_peg_xy_dist(env, peg_xy, object_cfg) < max_xy) & (p[:, 2] >= z_min) & (p[:, 2] <= z_max)
+    target = env.action_manager.get_term(action_name).processed_actions[:, 0]
+    openness = torch.clamp((target_closed - target) / (target_closed - target_open), 0.0, 1.0)
+    return on_axle.float() * openness
 
 
 def place_inserted(
@@ -623,6 +767,13 @@ def place_inserted(
     return _persistent(env, "place_inserted", cond).float()
 
 
+def _wp_fade_y(p: torch.Tensor, fade_y) -> torch.Tensor:
+    """1 at gear y <= fade_y[0], falling linearly to 0 at y >= fade_y[1] (waypoints fade out entering shelf 2)."""
+    if fade_y is None:
+        return torch.ones_like(p[:, 1])
+    return torch.clamp((fade_y[1] - p[:, 1]) / (fade_y[1] - fade_y[0]), 0.0, 1.0)
+
+
 def place_waypoint_exit(
     env: ManagerBasedRLEnv,
     x_in: float,
@@ -635,6 +786,7 @@ def place_waypoint_exit(
     gate_x_lo: float = -1.0e6,
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    fade_y: tuple[float, float] | None = None,
 ) -> torch.Tensor:
     """Waypoint 1 (leave shelf 1), while held (and, with min_height, gear z > min_height; with max_azimuth, gear
     |azimuth| about the robot base <= max_azimuth, i.e. not behind the robot): 0 at gear x >= x_in, 1 at x <= x_out.
@@ -650,7 +802,7 @@ def place_waypoint_exit(
     if gate_x is not None and max_abs_y is not None:
         band = (p[:, 0] < gate_x) & (p[:, 0] >= gate_x_lo)
         held = held & ~(band & (p[:, 1].abs() >= max_abs_y))
-    return held.float() * torch.clamp((x_in - p[:, 0]) / (x_in - x_out), 0.0, 1.0)
+    return held.float() * torch.clamp((x_in - p[:, 0]) / (x_in - x_out), 0.0, 1.0) * _wp_fade_y(p, fade_y)
 
 
 def place_centre_in_shelf(
@@ -697,15 +849,40 @@ def place_waypoint_turn(
     finger_cfg: SceneEntityCfg,
     object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
     ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    fade_y: tuple[float, float] | None = None,
 ) -> torch.Tensor:
     """Waypoint 2 (turn toward the peg), while held and out of shelf 1 (gear x < x_out): the gear's azimuth about the
     robot base z axis (= shoulder pan direction; the base sits at the env origin): peaks at 1 at target_azimuth and
-    falls linearly to 0 at 0 rad (pick side) and at 2 * target_azimuth (overshoot behind the robot)."""
+    falls linearly to 0 at 0 rad (pick side) and at 2 * target_azimuth (overshoot behind the robot). With fade_y: times
+    _wp_fade_y (both waypoints)."""
     held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
     p = _rel_pos(env, object_cfg)
     az = torch.atan2(p[:, 1], p[:, 0])
     shape = 1.0 - (az - target_azimuth).abs() / target_azimuth
-    return (held & (p[:, 0] < x_out)).float() * torch.clamp(shape, 0.0, 1.0)
+    return (held & (p[:, 0] < x_out)).float() * torch.clamp(shape, 0.0, 1.0) * _wp_fade_y(p, fade_y)
+
+
+class place_progress(ManagerTermBase):
+    """Progress version of a value term: value(this step) - value(last step), per env (value_fn = name of a reward
+    function in this module, called with value_params). The stored value is 0 at episode start, so the per-episode sum
+    is the value reached at the end: holding still pays 0 wherever it is, and losing the hold gives back what was
+    earned."""
+
+    def __init__(self, cfg, env: ManagerBasedRLEnv):
+        super().__init__(cfg, env)
+        self._prev = torch.zeros(env.num_envs, device=env.device)
+
+    def reset(self, env_ids=None):
+        if env_ids is None:
+            self._prev[:] = 0.0
+        else:
+            self._prev[env_ids] = 0.0
+
+    def __call__(self, env: ManagerBasedRLEnv, value_fn: str, value_params: dict) -> torch.Tensor:
+        v = globals()[value_fn](env, **value_params)
+        r = v - self._prev
+        self._prev = v.clone()
+        return r
 
 
 def place_ee_below_floor(
@@ -721,6 +898,67 @@ def place_ee_below_floor(
     return torch.clamp((z_min - z) / ramp, 0.0, 1.0)
 
 
+def place_ee_near_edge(
+    env: ManagerBasedRLEnv,
+    edge_y: float,
+    edge_z: float,
+    x_half: float,
+    radius: float,
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """Gripper (EE frame) near a horizontal shelf edge along x (the line y = edge_y, z = edge_z, |x| <= x_half; env
+    frame): 1 - d / radius for distance d < radius, else 0. Use with a negative weight."""
+    ee = env.scene[ee_frame_cfg.name]
+    p = ee.data.target_pos_w[..., 0, :] - env.scene.env_origins
+    dx = torch.clamp(p[:, 0].abs() - x_half, min=0.0)
+    d = torch.sqrt(dx**2 + (p[:, 1] - edge_y) ** 2 + (p[:, 2] - edge_z) ** 2)
+    return torch.clamp(1.0 - d / radius, 0.0, 1.0)
+
+
+def place_descend(
+    env: ManagerBasedRLEnv,
+    peg_xy: tuple[float, float],
+    max_xy: float,
+    z_high: float,
+    z_low: float,
+    finger_cfg: SceneEntityCfg,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    max_ee_tilt: float | None = None,
+) -> torch.Tensor:
+    """While held within max_xy of the peg axis: 0 at gear z >= z_high rising linearly to 1 at z <= z_low (constant
+    pull straight down over the peg, where carry_fine's narrow tanh is flat). With max_ee_tilt (rad): paid only while
+    the gripper approach axis is within max_ee_tilt of straight down (descending tilted pays nothing)."""
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    active = held & (_peg_xy_dist(env, peg_xy, object_cfg) < max_xy)
+    if max_ee_tilt is not None:
+        active = active & (ee_tilt_from_down(env, ee_frame_cfg) < max_ee_tilt)
+    return active.float() * torch.clamp((z_high - _rel_pos(env, object_cfg)[:, 2]) / (z_high - z_low), 0.0, 1.0)
+
+
+def ee_tilt_from_down(env: ManagerBasedRLEnv, ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame")) -> torch.Tensor:
+    """Angle (rad) between the gripper approach axis (EE frame local z = wrist_3 z) and straight down (world -z)."""
+    q = env.scene[ee_frame_cfg.name].data.target_quat_w[..., 0, :]  # (w, x, y, z)
+    cos_down = -(1.0 - 2.0 * (q[:, 1] ** 2 + q[:, 2] ** 2))
+    return torch.acos(torch.clamp(cos_down, -1.0, 1.0))
+
+
+def place_upright_near_peg(
+    env: ManagerBasedRLEnv,
+    peg_xy: tuple[float, float],
+    radius: float,
+    max_tilt: float,
+    finger_cfg: SceneEntityCfg,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """While held within radius (xy) of the peg axis: 1 - tilt / max_tilt (clamped at 0), tilt = gripper approach axis
+    vs straight down. Pulls the pre-insert pose toward a vertical (top-down) gripper."""
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    active = held & (_peg_xy_dist(env, peg_xy, object_cfg) < radius)
+    return active.float() * torch.clamp(1.0 - ee_tilt_from_down(env, ee_frame_cfg) / max_tilt, 0.0, 1.0)
+
+
 def action_accel_l2(env: ManagerBasedRLEnv, num_dims: int = 6) -> torch.Tensor:
     """Squared second difference of the policy actions, sum over the first num_dims (arm) dims:
     |a_t - 2 a_{t-1} + a_{t-2}|^2. Targets step-to-step back-and-forth (jitter) more than steady motion.
@@ -734,3 +972,84 @@ def action_accel_l2(env: ManagerBasedRLEnv, num_dims: int = 6) -> torch.Tensor:
     val = torch.where(env.episode_length_buf <= 2, torch.zeros_like(val), val)
     env._action_accel_prev2 = p.clone()
     return val
+
+
+def place_descend_soft(
+    env: ManagerBasedRLEnv,
+    peg_xy: tuple[float, float],
+    r_in: float,
+    r_out: float,
+    tilt_std: float,
+    z_high: float,
+    z_low: float,
+    base: float,
+    finger_cfg: SceneEntityCfg,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """Soft handoff from the lifting terms to descent near the peg. While held:
+    near * (base + (1 - base) * upright * low), with
+      near    = 1 at gear xy <= r_in from the peg axis, falling linearly to 0 at r_out (mirror of the lifting-term
+                fade with gate_radius = r_in, gate_outer = r_out, so the two sum smoothly),
+      upright = 1 - tanh(tilt / tilt_std), tilt = gripper approach axis vs straight down (no hard cut: nonzero
+                slope from any tilt),
+      low     = 0 at gear z >= z_high rising linearly to 1 at z <= z_low.
+    base keeps entering the peg zone from costing reward; the upright * low part pays extra for a vertical, low gear."""
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    near = 1.0 - _peg_ramp(env, peg_xy, r_in, r_out, object_cfg)
+    upright = 1.0 - torch.tanh(ee_tilt_from_down(env, ee_frame_cfg) / tilt_std)
+    low = torch.clamp((z_high - _rel_pos(env, object_cfg)[:, 2]) / (z_high - z_low), 0.0, 1.0)
+    return held.float() * near * (base + (1.0 - base) * upright * low)
+
+
+def place_descend_staged(
+    env: ManagerBasedRLEnv,
+    peg_xy: tuple[float, float],
+    r_in: float,
+    r_out: float,
+    z_high: float,
+    z_mid: float,
+    z_low: float,
+    tilt_std: float,
+    base: float,
+    w_low: float,
+    w_up: float,
+    finger_cfg: SceneEntityCfg,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+    base_shaped: bool = False,
+    zone_scale: tuple | None = None,
+    progress: float | None = None,
+    held_gate: bool = True,
+    vertical_zero_deg: float | None = None,
+    inhand_zero_deg: float | None = None,
+) -> torch.Tensor:
+    """Two-stage descent near the peg ("first come down, then stand up"). While held:
+    near * (base + w_low * low + w_up * [gear z <= z_mid] * upright), with
+      near    = 1 at gear xy <= r_in from the peg axis, falling linearly to 0 at r_out (mirror of the lifting-term fade),
+      low     = 0 at gear z >= z_high rising linearly to 1 at z <= z_low (no tilt factor: stage 1 pays lowering only),
+      upright = 1 - tanh(tilt / tilt_std), paid only below z_mid (stage 2: where a vertical gripper is reachable).
+    base_shaped: base * low * (1 - tanh(tilt / tilt_std)) instead of a constant base (no z_mid gate on this factor),
+    so a held gear hovering high or tilted near the peg is paid little.
+    Use with weight 1 (base / w_low / w_up are in reward units)."""
+    # held_gate False: computed from the gear pose alone (a gear released onto the axle keeps its value)
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg) | (not held_gate)
+    near = 1.0 - _peg_ramp(env, peg_xy, r_in, r_out, object_cfg)
+    z = _rel_pos(env, object_cfg)[:, 2]
+    low = torch.clamp((z_high - z) / (z_high - z_low), 0.0, 1.0)
+    tilt_f = 1.0 - torch.tanh(ee_tilt_from_down(env, ee_frame_cfg) / tilt_std)
+    upright = (z <= z_mid).float() * tilt_f
+    b = base * low * tilt_f if base_shaped else base
+    return _progress(env, "place_descend_staged", held.float() * near * (b + w_low * low + w_up * upright) * _zone_scale(env, zone_scale, object_cfg) * _vertical(env, vertical_zero_deg, object_cfg) * _inhand(env, inhand_zero_deg, object_cfg, ee_frame_cfg), progress)
+
+
+def action_raw_excess(
+    env: ManagerBasedRLEnv, action_name: str = "gripper_action", threshold: float = 1.2
+) -> torch.Tensor:
+    """Sum over the term's dims of relu(|raw action| - threshold)^2 (use with a negative weight).
+
+    For a clipped action (e.g. the gripper: target 0.4 + 0.4 raw clipped to [0, 0.8]), every raw value past the clip
+    gives the same target, so the raw output can drift far past it (section 68: raw ~6 with std 0.86, so a sample
+    never opens the gripper). This keeps the raw output near the clip, where exploration noise still reaches it."""
+    raw = env.action_manager.get_term(action_name).raw_actions
+    return torch.sum(torch.clamp(raw.abs() - threshold, min=0.0) ** 2, dim=1)

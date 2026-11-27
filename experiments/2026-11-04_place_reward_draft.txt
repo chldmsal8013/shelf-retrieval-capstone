@@ -493,6 +493,95 @@ Task: Isaac-ShelfRetrieval-Place-V0 = UR5ShelfRetrievalPlaceEnvCfg (subclass of 
    (79 seed 7 / 84 seed 42): lowest gear z p10/p50/p90 0.60/0.62/0.65 and 0.61/0.63/0.65; none below z 0.35.
    The gear hovers ~0.4 m above P_pre (z 0.245); lowering onto the peg is not learned yet.
 
+30. Edge smoke (11-09): model_3924 + ee_ceiling_edge / ee_floor_edge, 100 it -> failed, main run not started
+   place_ee_near_edge: EE distance d to the line y 0.55, z = edge_z, |x| <= 0.415; cost clamp(1 - d / 0.06, 0, 1),
+   weight -30 each; ceiling edge z 0.85, floor front edge z 0.20 (ee_below_floor kept).
+   Run: 2026-11-09_14-24-34_place_edge_smoke (resume main12 model_3924, 256 envs, action_rate -0.005).
+   Training log: robot_blowup 0.28% (it 3924-3974) then 0.00% (3975-4023); vloss max 158; no nan/inf.
+     ckpt  seed  out    drop   blowup  peg<3cm  <4mm   corner  behind  blow-up type   envs EE<3cm ceiling/floor edge
+     3924   7   58.2%  44.1%  0.0%    32.1%   2.8%    22%     0       -              10 / 2
+     3924  42   66.0%  37.5%  0.0%    34.1%   4.1%    11%     0       -               7 / 7
+     3975   7   71.9%  39.8%  0.0%    30.0%   2.8%    12%     0       -              31 / 0
+     3975  42   69.1%  43.8%  0.4%    22.9%   1.2%    11%     0       ceiling        37 / 1
+     4000   7   66.8%  46.9%  0.0%    25.5%   0.8%    16%     0       -              45 / 1
+     4000  42   70.3%  42.6%  0.4%    28.9%   1.6%    16%     0       ceiling        28 / 0
+     4023   7   70.7%  39.8%  0.0%    34.5%   2.0%    12%     0       -              18 / 0
+     4023  42   75.8%  29.7%  0.4%    33.1%   2.0%     8%     0       ceiling        22 / 0
+   Ceiling blow-ups: 3 / 1536 episodes (all ceiling type; floor-edge type 0, but it was 1 case before).
+   Shape: the held gear pushed up against the ceiling underside (gear z 0.82-0.84 vs slab bottom 0.85) with the EE
+   1-3 cm behind the front edge (y 0.56-0.58, z ~0.86): edge cost only ~0.3-0.5 there, it slips, gripper strikes
+   the slab. Visits within 3 cm of the ceiling edge rose with training (model_3924 7-10 envs -> 18-45), as in the
+   EE-floor run (23): the edge cost did not hold back the high carry.
+   Peg < 3 cm: 4023 34.5 / 33.1 (= model_3924 level); 3975 / 4000 lower (23-30%). Behind-robot holding 0 throughout.
+
+31. Descent smoke (11-09): model_3924 + descend term, 100 it -> no descent, peg approach down
+   Edge terms (section 30) removed from the config (function kept, unused); ee_below_floor kept.
+   carry_fine is already 3D (1 - tanh(d / 0.05)), but at the hover height (d ~0.37 m) it is ~0; carry_coarse
+   (std 0.8) gives only a weak pull. New place_descend: held and gear xy < 3 cm from the peg ->
+   clamp((0.70 - z) / (0.70 - 0.245), 0, 1), weight 15 (+0.3 per step at P_pre).
+   Run: 2026-11-09_18-35-19_place_descend_smoke (resume main12 model_3924, 256 envs, action_rate -0.005).
+   Training log: blow-up 0.00-0.01%, vloss max 81, no nan/inf; descend 0.013 -> 0.030 per episode, peg_align 0.
+     ckpt  seed  drop   blowup  peg<3cm  <4mm  corner  behind  near peg  lowest z p10/p50  z<0.50  z<0.35
+     3924   7   44.1%  0.0%    32.1%   2.8%    22%     0        79       0.60/0.62         0       0
+     3924  42   37.5%  0.0%    34.1%   4.1%    11%     0        84       0.61/0.63         0       0
+     3975   7   35.2%  0.0%    25.5%   2.0%    11%     0        64       0.60/0.68         0       0
+     3975  42   37.1%  0.0%    19.8%   0.4%    13%     0        50       0.60/0.70         0       0
+     4000   7   37.1%  0.4%    20.8%   1.6%    16%     0        52       0.59/0.70         2       0
+     4000  42   34.0%  0.0%    22.6%   0.8%    10%     0        57       0.65/0.73         0       0
+     4023   7   35.5%  0.0%    11.5%   0.0%    10%     0        29       0.67/0.72         0       0
+     4023  42   36.7%  0.0%    18.7%   2.4%    11%     0        47       0.70/0.73         0       0
+   Inserted 0 and insert zone (xy < 4 mm, z < 0.245) 0 everywhere. The hover got higher (p50 0.62 -> 0.72, above the
+   descend z_high 0.70) and the peg approach fell 33% -> 11-19%.
+   Held gears do get low on the shelf-2 side, but only deep in the shelf: model_3924 5 envs and model_4000 (s7) 5 envs
+   reach z 0.27-0.38, all at y 0.75-0.82 (5-12 cm past the peg), outside the 3 cm descend gate.
+
+32. After the presentation (11-10): professor feedback, investigation only (nothing implemented)
+   (a) Raise / randomize shelf 2. Offline IK (ur5_fk, verified = sim), vertical (top-down) gear, shelf 2 shifted up by
+       dz (+ solid stand below), capsule collision check incl. shelf 1, safe = collision-free, |sin q3| >= .5,
+       |sin q5| >= .5, inside the place action clips. EE z = floor + 0.013 (seated) / + 0.058 (P_pre) / + 0.15 (approach).
+         peg y 0.62: floor 0.20 / 0.30 all safe; 0.40 seat + pre safe, approach no IK; 0.50 no.
+         peg y 0.70: floor 0.20 all safe (approach smin 0.12); 0.30 seat + pre safe, approach no IK; 0.40 no.
+         peg y 0.80: floor 0.20 seat only; above no IK.
+       -> vertical reach at the peg ends at EE z ~0.36-0.45 (y 0.70), ~0.46-0.55 (y 0.62).
+       model_3924 hovering over the peg: gripper 53/60/62 deg (p10/p50/p90) from vertical (FK from logged joints,
+       EE match 0.0 mm). EE z ~0.63 at y 0.70 is not reachable top-down, so insertion needs a large reorientation
+       while descending; likely why the descent smoke (section 31) did not lower the gear.
+   (b) Smoothness: rollouts of model_3625 (floor pick) and model_3924 (place), 256 envs, seed 7, dt 0.02:
+                                   sum dA^2  target jump  joint acc  vel reversals  osc. share  EE acc
+                                   (arm)     rms rad/step rms rad/s2 per s per joint of vel     rms m/s2
+       3625 not holding             18.6     0.51-1.06     105        12.8            0.67       50.5
+       3625 holding                  2.2     0.18-0.40      48         4.4            0.59       15.7
+       3924 not holding             18.0     0.47-1.08     105        13.4            0.70       45.0
+       3924 holding                  2.7     0.15-0.46      46         3.4            0.58       18.2
+       3924 carrying outside S1      0.45    0.05-0.19      21         1.5            0.36       10.8
+       3924 hovering over peg        0.02    0.01-0.05       7         0.4            0.24        3.7
+       (osc. share = rms(joint vel - its 100 ms moving average) / rms(joint vel); 10-29 model_999: 12.1 all, 10.7 held)
+       action_rate (-0.005) = 0.6% of the positive reward (main12, last 25 it); joint_vel 0.04%.
+       Offline EMA on logged actions (open loop), holding: alpha 0.5 2.7 -> 0.70 (20 ms lag), alpha 0.3 -> 0.31 (47 ms).
+
+33. Raised shelf 2 + vertical pre-insert pose (11-10): implemented, 100-it smoke -> gripper did not turn vertical
+   Scene: shelf 2 (floor, ceiling, walls, back) raised 10 cm (floor top 0.30), peg moved to (0, 0.62); peg base
+   turned -90 deg so the 150 x 75 mm plate (y 0.565-0.715) stays on the floor. Seat 0.300, P_pre (0, 0.62, 0.345);
+   peg_align / inserted / descend thresholds moved with it. Sim check: gear on the axle settles at z 0.3001, tilt 0.1 deg.
+   New upright_near_peg (w 10): held, gear xy < 10 cm from the peg -> 1 - tilt / 90 deg (tilt = EE z axis vs down;
+   equals FK from the joints to 0.00 deg). Edge terms removed; descend kept (z_high P_pre + 0.455).
+   IK entry path (vertical gripper, outside the opening y 0.40 -> over the peg -> down to seated, continuous branch,
+   whole shelf incl. a stand under the floor, clips): y 0.62 +10 cm OK at entry z 0.36-0.45; max +20 cm (floor 0.40)
+   only entering ~6 cm above the floor; from +18 cm an entry 10 cm above the floor leaves the clips / near-singular.
+   y 0.70: +10 cm already fails (no vertical IK at z 0.45).
+   Run: 2026-11-09_20-48-47_place_raised_smoke (from main12 model_3924, 256 envs, action_rate -0.005).
+     ckpt  seed  drop   blowup  peg<3cm  <4mm   corner  near peg  lowest z p50  tilt near peg p10/p50/p90
+     3924   7   46.9%  0.8%    30.8%   13.0%   23%       76      0.69          56/60/64   (new scene, no training)
+     3924  42   42.6%  0.4%    29.3%    9.6%   18%       73      0.69          56/60/64
+     3975   7   30.9%  0.0%    31.2%   10.9%    8%       77      0.81          74/81/93
+     4000   7   19.1%  0.4%    30.0%    6.3%    4%        -      -             -
+     4000  42   19.1%  0.0%    34.4%    6.7%    5%       87      0.82          78/84/100
+     4023   7   24.6%  0.0%    33.2%   13.4%    3%       84      0.82          79/85/95
+     4023  42   30.5%  0.0%    31.3%   13.7%    5%       78      0.82          80/85/96
+   Inserted / insert zone 0 everywhere; no held gear near the peg below z 0.60. The gripper tilted further (60 -> 85 deg)
+   and the hover rose (0.69 -> 0.82); upright_near_peg 0.10 -> 0.07 per episode: too weak against the carry terms.
+   Drops and corner strikes fell (24-31%, 3-5%), peg approach unchanged (31-34%).
+
 34. Smoothness (11-10): eval-time EMA, then floor fine-tune with the filter in the loop
    Eval-time EMA alpha 0.5 on the arm actions (scratchpad copies, no retraining):
      model_3924 (place, old scene): peg < 3 cm 32.1 / 34.1 -> 46.6 / 49.8%, drop 44.1 / 37.5 -> 32.4 / 28.9%, blow-up 0 / 1 env
@@ -510,3 +599,915 @@ Task: Isaac-ShelfRetrieval-Place-V0 = UR5ShelfRetrievalPlaceEnvCfg (subclass of 
        holding: joint acc rms 48 -> 35 rad/s^2, vel reversals 4.4 -> 2.6 /s, oscillating share 0.59 -> 0.46,
                 EE acc rms 15.7 -> 13.9 m/s^2, EE jerk rms 1192 -> 954 m/s^3
        not holding: joint acc 105 -> 89, reversals 12.8 -> 10.0 /s, oscillating share 0.67 -> 0.59
+
+35. Gated descent smoke (11-10): descend paid only with the gripper within 30 deg of vertical -> failed
+   Change: place_descend(max_ee_tilt) = rad(30); held & gear xy < 3 cm & EE tilt < 30 deg -> same linear z pull (w 15).
+   Everything else as section 33 (raised shelf, upright_near_peg w 10).
+   Run: 2026-11-10_13-51-26_place_gated_smoke (from main12 model_3924, 256 envs, action_rate -0.005; env.yaml checked).
+     Baseline model_3924 on the raised scene: tilt near peg 56/60/64 deg, 0.0% of steps below 30 deg (gate never open).
+     log: descend 0.0000 for all 100 it (gate never opened), blow-up 0, no nan/inf, upright 0.19 -> 0.07
+     ckpt  seed  drop   blowup  peg<3cm  <4mm   corner  near peg  lowest z p50  tilt near peg p10/p50/p90  <30 deg
+     3975   7   25.8%  0.0%    31.0%    7.7%    7%       77      0.79          72/79/89                  0.0%
+     4000  42   29.7%  0.0%    29.3%    2.4%    5%       73      0.82          77/84/94                  0.0%
+     4000   7   34.4%  0.0%    30.4%    2.4%    6%       76      0.82          77/84/95                  0.0%
+     4023   7   25.4%  0.0%     2.0%    0.0%    3%        5      0.83          80/86/95                  0.0%
+     4023  42   30.1%  0.0%     0.8%    0.0%    7%        2      0.83          80/86/96                  0.0%
+   Tilt again rose (60 -> 86 deg), insertion 0. At model_4023 the gear stops 3-5 cm short of the peg (held min xy
+   p50 0.10-0.13 m, <5 cm 21-31% vs 41% in section 33): likely the lifting terms switch off inside PLACE_GATE_RADIUS
+   (3 cm) and the gated descend no longer pays anything there, so entering the 3 cm circle only loses reward.
+   A gate that starts closed gives no gradient: the policy never reaches < 30 deg, so the term is silent.
+
+36. Soft descent + soft handoff smoke (11-10) -> tilt still rose, peg approach dipped but did not collapse
+   Change: lifting_object / grasp_lift_progress fade linearly from 1 at 8 cm to 0 at 2 cm (xy from the peg) instead
+   of the hard 3 cm cut (gate_outer); descend -> place_descend_soft (w 30): held * near * (2/3 + 1/3 * upright * low),
+   near = mirror of the fade (1 at <= 2 cm, 0 at >= 8 cm), upright = 1 - tanh(tilt / 60 deg), low = linear z 0.95
+   (shelf-2 ceiling underside) -> 0.345. Tilted high gear over the peg = 20 (= lifting 15 + progress 5), vertical low
+   = 30. upright_near_peg (w 10) and the rest as section 33.
+   Run: 2026-11-10_14-44-27_place_soft_smoke (from main12 model_3924, 256 envs, action_rate -0.005; env.yaml checked).
+     log: descend 0.99 / 0.97 per episode (it 3924-74 / 3975-4023, from the start), blow-up 0.0019 / 0, no nan/inf,
+          upright 0.26 -> 0.10
+     ckpt  seed  drop   blowup  peg<3cm  <4mm   corner  near peg  lowest z p50  tilt near peg p10/p50/p90  <30 deg
+     3924  7/42 47/43% 0.8/0.4% 30.8/29.3 13/10  23/18%   76/73   0.69          56/60/64   (no training)
+     3975   7   35.2%  0.0%    34.0%    6.8%   15%       85      0.80          71/78/81                  0.0%
+     4000  42   36.7%  0.0%    30.9%   11.0%   13%       76      0.82          74/83/96                  0.0%
+     4000   7   40.2%  0.0%    31.4%   11.3%   17%       75      0.82          74/81/96                  0.0%
+     4023  42   31.2%  0.0%    26.4%   11.2%   10%       64      0.83          76/83/97                  0.0%
+     4023   7   32.0%  0.4%    24.9%    5.7%   12%       61      0.83          76/83/96                  0.0%
+   Peg approach no longer collapses (25-34% vs 1-2% at 4023 in section 35) but drifts down at 4023; 1 blow-up env at
+   4023 seed 7. Tilt rose again (60 -> 83 deg) and the hover rose (0.69 -> 0.83), as in sections 33 and 35: three
+   different near-peg rewards, same drift, so the drift likely comes from something they share (the raised scene or
+   the carry terms), not from the descent term. The descend value stays ~flat: mostly the base part (upright at
+   83 deg = 0.12).
+
+37. Is a vertical gripper possible at the hover height? (11-10, offline IK, scratchpad ik_hover.py) -> no
+   Raised scene (floor 0.30, peg (0, 0.62)). Hover rollouts (soft smoke model_4023): EE z - gear z = +0.004 (p50),
+   gear z 0.85; vertical grasp at the seat: EE = gear + 0.013, so gear 0.82 -> EE z ~0.833.
+   Vertical gripper at the peg xy, any joint configuration (collisions and clips ignored for "IK exists"):
+     EE z 0.40-0.47: IK, safe (collision-free, |sin q3|,|sin q5| >= 0.5, clips ok); 0.48-0.51: IK but elbow near
+     straight (s3 0.48 -> 0.08); 0.52 and up: no IK at all (arm too short).
+   At EE z 0.833: smallest tilt with any IK ~70 deg (arm fully stretched, s3 0, singular); 72-78 deg IK but elbow
+   near straight; first safe pose at 80 deg (tilted toward +y, away from the robot).
+   -> the 83-86 deg tilt of the smoke policies is about the smallest stable tilt at their hover height. Reward
+   shaping cannot make the gripper vertical there; it can only become vertical below EE z ~0.47 (gear z ~0.46,
+   ~0.16 m above the seat). The open question is why the gear stays at z ~0.82 instead of coming down.
+
+38. Staged descent smoke (11-10): "first come down, then stand up" -> gear did not come down
+   Change: descend -> place_descend_staged (weight 1): held * near * (20 + 15 * low + 10 * [gear z <= 0.46] * upright),
+   near / handoff as section 36 (lifting fades 8 -> 2 cm), low linear z 0.95 -> 0.345 (no tilt factor), upright =
+   1 - tanh(tilt / 60 deg) only below gear z 0.46 (EE ~0.47, section 37). upright_near_peg removed.
+   Run: 2026-11-10_18-47-52_place_staged_smoke (from main12 model_3924, 256 envs, action_rate -0.005; env.yaml checked).
+     log: descend 1.54 / 2.53 per episode, blow-up 0.0020 / 0.0001 (it 3924-74 / 3975-4023), no nan/inf
+     ckpt  seed  drop   blowup  peg<3cm  <4mm  corner  near peg 8cm  lowest z p10/p50/p90  envs z<=0.70/0.60  tilt z>0.60
+     3924   7   46.9%  0.8%    30.8%   13.0%  23%      91           0.61/0.63/0.64        91 / 8            57/60/63 (start)
+     3975   7   28.1%  0.0%    43.2%    4.8%   6%     133           0.76/0.79/0.80         0 / 0            77/84/88
+     4000   7   26.6%  0.0%    53.4%   13.4%   3%     150           0.73/0.77/0.78         2 / 0            79/84/86
+     4000  42   34.8%  0.0%    45.5%   11.4%   9%     125           0.74/0.76/0.78         0 / 0            79/84/86
+     4023   7   27.3%  0.0%    19.5%    2.4%   4%     139           0.77/0.79/0.80         0 / 0            85/87/89
+     4023  42   32.8%  0.0%    19.7%    2.8%   5%     116           0.77/0.79/0.80         0 / 0            84/87/90
+   No env reached gear z 0.60 (stage 2 never reached), tilt unchanged. Peg approach peaked at 4000 (45-53%) then fell
+   (4023: held gears 4-8 cm from the peg). Same rise of the hover (0.63 -> ~0.79 within 50 it) as in sections 33/35/36.
+   Kinematics do not block the descent (offline IK, collision-free with |sin q3|,|sin q5| >= 0.5, in clips, gear at
+   peg xy): most upright stable tilt by gear z 0.80 75 / 0.75 60 / 0.70 50 / 0.65 40 / 0.60 30 / 0.55 20 / 0.50 10 /
+   0.46 0 deg; a tilted gripper (60-90 deg toward +y) is also stable at every z 0.70-0.46.
+   Four different near-peg rewards, same early rise and drop fall (47% -> 25-35%) -> the rise likely comes from
+   something they share (raised scene / carry terms / drop avoidance), not from the descent term.
+
+39. Carry-only diagnostic (11-11): all near-peg terms off -> the hover still rises
+   Raised scene, code as section 38, CLI weight 0 for descend, lifting_object, grasp_lift_progress, peg_align,
+   insert_depth, inserted (upright_near_peg already removed). On: reaching 1, grasp_hold 3, carry_coarse 16,
+   carry_fine 5, waypoint_exit 10, waypoint_turn 10, ee_below_floor -30, action_rate -0.005, joint_vel.
+   Run: 2026-11-11_02-34-34_place_carryonly_smoke (from main12 model_3924, 256 envs; env.yaml weights checked).
+   (Name clash with 2026-11-07_21-30-13_place_carryonly_smoke: the monitor first picked the old dir; restarted on
+   the new one before any eval ran.)
+     log: blow-up 0.0033 / 0.0002 (it 3924-74 / 3975-4023), no nan/inf
+     ckpt  seed  drop   blowup  peg<3cm  corner  lowest z near peg (8 cm) p50  tilt z>0.60 p50
+     3924   7   46.9%  0.8%    30.8%    23%     0.63                            60  (start)
+     3975   7   32.4%  0.0%    45.4%    12%     0.76                            85
+     4000  42   30.9%  0.4%    42.3%     8%     0.78                            89
+     4000   7   32.0%  0.0%    44.5%     8%     0.78                            88
+     4023   7   28.5%  0.0%     0.4%     8%     0.80                            87
+     4023  42   25.0%  0.0%     0.4%     7%     0.79                            88
+   -> same rise (0.63 -> 0.79) as with every near-peg reward: the near-peg terms are not the cause; it is the carry
+   terms / the rest of the reward, or the scene. Not the scene alone: old scene (peg y 0.70, floor 0.20) also drifted
+   up when training continued from model_3924 (main12 3725-3825 0.29-0.31 -> 3924 0.62; eefloor 3950/4000/4025
+   0.65/0.68/0.71; edge and descend smokes 0.60), less than in the raised scene.
+   carry_coarse pulls down (over the peg: z 0.78 -> 1 - tanh(0.43 / 0.8) = 0.51, z 0.46 -> 0.86), so the rise is not
+   the direct gradient of the carry terms. What changed with the rise: drops at the shelf-1 / shelf-2 corner
+   (gear last held at y >= 0.45, x 0.35-0.52, z 0.57-0.75; contacts shelf-1 +y wall 19, shelf-2 +x wall 11) fell
+   27 -> 1-9 per 256 envs (shelf-1 drops 67 -> 41-53). Hypothesis (unverified): the policy carries the gear higher
+   and flatter to clear that corner, and stays at that height over the peg.
+   As in sections 35/38, peg<3cm collapses at the last checkpoint (0.4%) while held gears stay within 8 cm.
+
+40. Corner removed (11-11): hover still rises -> the corner is not the cause
+   Temporary env switch (PLACE_NO_CORNER=1, reverted after the run): shelf-1 +y side wall and shelf-2 +x wall removed
+   in training and in the eval rollouts (checked: env.yaml null, SHELF PARTS list without both). Rewards as section 39
+   (carry only). Run: 2026-11-11_10-13-04_place_nocorner_smoke (from main12 model_3924, 256 envs, action_rate -0.005).
+     ckpt  seed  drop   peg<3cm  exit y p50  near peg 8cm  lowest z p50  tilt z>0.60 p50
+     3924   7   60.5%  23.6%    0.81          91           0.62          59   (no-wall scene, no training)
+     3975   7   62.1%  26.9%    0.75          76           0.75          83
+     4000  7/42 49/52% 0.0%     0.80          14/11        0.79          86
+     4023  7/42 52/51% 0.0%     0.79          42/46        0.82          95
+   Blow-up 0 in log and rollouts. Without the wall the gear leaves shelf 1 through the open side (exit y ~0.8) and drops
+   more (gear falls out sideways). Hover: 0.62 -> 0.75 -> 0.82, gripper 59 -> 95 deg: same drift as with the corner.
+   Where the held gear ends (last held position out of shelf 1, p50): y 0.66-0.68 at 3924 -> 0.76-0.81 after training
+   (beyond the peg at 0.62, deeper into shelf 2), z 0.67 -> 0.70-0.71.
+   Carry reward per episode (offline from the rollouts, weights 16 / 5):
+     raised 3924 35.5 (held steps 261) -> carry-only 4023 54.6 (360); no-wall 3924 38.8 (211) -> 4023 40.1 (242)
+     but carry_coarse value per step in the shelf-2 region drops 0.61 -> 0.54-0.55 (distance to P_pre 0.33 -> 0.38-0.40)
+   -> the trained policies are farther from P_pre per step but hold the gear longer. Likely (unverified): the
+   high, near-horizontal pose deep in shelf 2 keeps the grip longer, and holding time is worth more than closeness
+   under carry_coarse (std 0.8, flat). A dropped gear on the shelf-2 floor does not end the episode (object_dropping
+   is z < 0.15), it just stops all held rewards.
+
+41. Carry offset smoke (11-11): carry_coarse outside shelf 1 + (-0.5) -> hold time and hover unchanged
+   Change: place_carry_staged(outer_offset=-0.5) on carry_coarse (w 16 -> -8 per held step unless the gear is within
+   ~0.44 m of P_pre; not inside shelf 1, where the carry value is <= 0.24). Rewards otherwise as section 39 (carry only).
+   Run: 2026-11-11_10-43-30_place_offset_smoke (from main12 model_3924, 256 envs, action_rate -0.005; env.yaml checked).
+     log: carry 0.21 / 0.04 per episode (was 1.98 / 2.77 in section 39), blow-up 0.0023 / 0.0003, no nan/inf
+     ckpt  seed  drop   peg<3cm  held steps/ep (out of S1)  dist to P_pre p50  coarse value p50  lowest z near peg p50
+     3924   7   46.9%  30.8%    261 (181)                  0.329              0.610             0.63   (start)
+     3975   7   27.7%  30.4%    331 (283)                  0.439              0.500             0.77
+     4000  42   25.8%  20.2%    346 (299)                  0.424              0.514             0.80
+     4000   7   29.3%  20.2%    337 (290)                  0.423              0.516             0.80
+     4023  42   25.8%   0.0%    357 (304)                  0.431              0.508             0.79
+     4023   7   22.7%   0.0%    362 (316)                  0.435              0.505             0.80
+     (section 39 carry only, 4023 s7: 360 held steps, dist 0.384, value 0.553)
+   Hold time not reduced (331-362 vs 360), hover not lowered (0.77-0.80), peg approach 0% at 4023. The policy parks
+   where the offset carry nets ~0 (value 0.50-0.52) instead of moving closer.
+   Why: carry is only part of the held reward. Per held step in the shelf-2 region at 4023 (weight units): grasp_hold
+   3 + waypoint_exit 10 (x < 0.50 -> full) + waypoint_turn 9.5 (azimuth ~90 deg) + carry 0.1 = ~22.7. waypoint_exit /
+   waypoint_turn keep paying in full for as long as the gear is held anywhere past the turn, so holding still earns
+   ~23 per step regardless of distance; the offset only removed the distance-dependent part.
+
+42. Waypoint fade in shelf 2 (smoke 11-11, run 2026-11-11_23-47-52_place_wpfade_smoke, 100 it from main12 model_3924,
+    256 envs, action_rate -0.005, same overrides as section 41: carry outer_offset -0.5, descend / lifting / lift
+    progress / peg_align / insert terms 0). Change: waypoint_exit and waypoint_turn x clamp((0.55 - y) / 0.10, 0, 1)
+    (PLACE_WP_FADE_Y = (0.45, 0.55); 1 at gear y <= 0.45, 0 at the shelf-2 opening y 0.55; shelf-1 interior y < 0.405,
+    exit unaffected).
+    Rollouts (model_4023 s7 / s42): out of S1 56.6/52.3% | drop 20.3/31.6% | blow-up 0 | peg<3cm 12.3/12.7% |
+    held steps/ep 394/350 (sec 41: 362/357) | lowest z near peg p50 0.80 | last held pos p50 y 0.34/0.33 z 0.96
+    (sec 41: y 0.68 z 0.77). model_4000: out 44-46%, peg<3cm 33%, last held y 0.50 z 0.88.
+    Result: hold time not reduced; the park point moved out of shelf 2 to y ~0.33 (inside the full-pay zone, y <= 0.45)
+    and up to z 0.96. The waypoint holding pay was moved, not removed: the policy holds wherever the waypoints still
+    pay in full. Exits also fell (out of S1 77-79% in sec 41 -> 52-57%).
+
+43. Progress-based waypoints (smoke 11-12, run 2026-11-12_16-32-49_place_progress_smoke, 100 it from main12
+    model_3924, 256 envs, action_rate -0.005, carry outer_offset -0.5 kept, same near-peg terms 0 as sections 41-42).
+    Change: waypoint_exit / waypoint_turn = mdp.place_progress (value(now) - value(last step), stored value 0 at reset;
+    per-episode sum = value at the end, <= 1 x weight 10); y fade (section 42) off.
+    Rollouts model_4023 s7 / s42: out of S1 61.3/66.4% (sec 41: 77-79%) | drop 30.1/31.6% | blow-up 0 |
+    peg<3cm 0/0% (near peg 8 cm: 1 env each; sec 41: 84/78) | held steps/ep 344/350 (sec 41: 362/357) |
+    held out of S1 p50 x 0.10 y 0.67 z 0.77, xy to peg 0.12, |gear - P_pre| 0.44.
+    model_3975: peg<3cm 24%, held/ep 308; model_4000: peg<3cm 0-0.4%, held/ep 315-316.
+    Per held step out of S1 (weight units, hold_breakdown.py): grasp_hold +3.00, carry_coarse -0.06/+0.02,
+    carry_fine 0 -> sum +2.9-3.0, > 0 on 100% of held steps (sec 41: +3.11; sec 42: +0.32).
+    Result: hold time barely changed (-10 to -15 steps); new park point inside shelf 2, ~12 cm in x beside the peg, on the
+    carry_coarse zero contour (|d| 0.44). Exits fell (waypoint total now ~0.01 per episode in the log).
+    Carry: carry_fine pays only within ~5-10 cm of P_pre (0 at the park point); carry_coarse is ~0 per step at the park
+    point and rises toward P_pre, so it already rewards approaching and does not pay for holding far. The
+    position-based pay left for holding is grasp_hold (3 per step, everywhere). Moving closer from 0.44 m would raise
+    carry, yet the policy stays: the holdout is not the carry shape.
+
+44. grasp_hold only inside shelf 1 (smoke 11-12, run 2026-11-12_18-43-11_place_s1hold_smoke, 100 it from main12
+    model_3924, same setup as section 43: progress waypoints, carry outer_offset -0.5, near-peg terms 0).
+    Change: grasp_hold = mdp.object_grasped_in_shelf1 (object_grasped x (gear x >= PLACE_X_OUT 0.50)); first grasp is at
+    gear x 0.80-0.93, so the grasp itself is fully paid.
+    Rollouts model_4023 s7 / s42: out of S1 77.0/76.2% | drop 26.6/27.0% | blow-up 0 | peg<3cm 0.4/0.0%
+    (model_4000 0.8%, model_3975 29%) | near peg (8 cm) 33/31 envs (model_4000 139-157) | held steps/ep 357/376
+    (sec 43: 344/350) | last held pos p50 y 0.66-0.67 z 0.79, |gear - P_pre| 0.45.
+    Per held step out of S1 now: grasp_hold 0, carry_coarse -0.07/-0.10, carry_fine 0 -> ~-0.1 (hold_breakdown.py
+    still adds a fixed +3 for grasp_hold; subtract it for this run).
+    Stage 1 (stage1_check.py): ever held 253/253 of 256 (before 247-253), first held step p50 26-28 (16-29), held steps
+    in S1 before exit 23-25 (26-30), left S1 held 195-197 (148-197): shelf-1 grasp and exit unaffected.
+    Result: with no hold pay left out of shelf 1 (per step ~0 or slightly negative), hold time did not fall and the
+    gear still parks ~0.45 m from P_pre at z ~0.79. Hold pay is not what keeps the policy parked; moving 0.1 m closer
+    would earn ~+1.4 per step from carry_coarse and it does not. Remaining suspects: the approach itself (descending
+    from z ~0.8 needs the wrist to re-orient, see IK section 37; drop risk on the way) / exploration, not reward size.
+
+45. Low-start diagnostic (11-12, run 2026-11-12_21-26-31_place_lowstart_smoke, task Isaac-ShelfRetrieval-Place-LowStart-V0,
+    100 it from main12 model_3924, 256 envs, action_rate -0.005, all Place rewards on incl. descend / peg_align /
+    insert_depth / inserted; working-tree reward = sections 43-44: progress waypoints, carry offset -0.5, grasp_hold
+    shelf 1 only).
+    Reset (mdp.reset_held_at_pose, assets/place_lowstart_poses.json): gear already held, flat and centred between the
+    fingers (finger 0.451, gear centre 0.013 m along the approach axis; held without slip in a 40-step sim check), gear
+    z 0.46-0.55, xy within 2 cm of the peg, gripper tilt = smallest safe IK tilt (0-5 deg at 0.46 ... 20-25 deg at 0.55);
+    21 poses, same elbow branch / pan as the trained policy near the peg (offline IK, scratchpad ik_lowstart.py).
+    Zero-shot model_3924: held 256/256, no drops, gear rises to z 0.66 by step 50, tilt 60, xy 4 cm; P_pre zone 0.
+    After training (s7 / s42): no drops, no blow-ups, inserted 0, P_pre zone 0, seat zone 0 at every checkpoint;
+    model_3975 z at step 50 0.64 (xy 2.4 cm, tilt 54); model_4000 z 0.75 (xy 6 cm, tilt 97); model_4023 z 0.85 (xy
+    15-17 cm, tilt 120). Gear never went below its start height.
+    Per-step reward (Episode_Reward = per-step average in weight units at 600-step episodes): it 4000 descend 16.4,
+    lifting 5.6, lift progress 1.9 (sum ~26, mean reward 315); it 4023 descend 6.2, lifting 11.1, lift progress 3.7
+    (sum ~21, mean reward 274). On paper staying at the start pose pays ~31 per step (descend base 20 + 15 x low) and
+    P_pre ~35-45; the policy went the other way and the last 23 iterations lowered the return.
+    Result: even with the gear placed low over the peg, the fine-tuned policy climbs back to the high, tilted hover;
+    insertion from the low start was not learned in 100 it. The cause is not only the route to the peg: the
+    model_3924 prior (hover high, tilted) dominates, and the lifting terms (full pay beyond 8 cm of the peg) pull the
+    same way. Not separated yet: whether a vertical descent + insertion is physically achievable with this grasp.
+
+== 46. 11-13: scripted insertion test (no policy) + lifting_object hard cut within 8 cm ==
+Change (config only, not trained): lifting_object gate_radius PLACE_HANDOFF[1] = 0.08, gate_outer removed (hard 0 within
+8 cm xy of the peg; was 0 -> 1 fade over 2 -> 8 cm). grasp_lift_progress unchanged (fade 2 -> 8 cm).
+Side effect on paper (held gear, z 0.50, lifting + lift progress + descend): <=2 cm 31.2 (same) | 5 cm 25.6 -> 18.1 |
+7.9 cm ~20 -> ~5.4 | >8 cm 20 (same): a dip just inside 8 cm (helps keep a low start near the peg, but blocks the
+approach from far in the full task).
+Scripted test (scratchpad scripted_insert{,2,3}.py, Place-LowStart env, 63 envs, closed-loop DLS IK on ur5_fk, arm
+action = (q_cmd - default)/0.5, gripper closed 2.0):
+ v1: turn vertical + centre at start height, lower to P_pre 0.345, push to 0.295, open at t 480. 44/63 vertical and
+     centred (xy ~1 mm, tilt <1 deg) by P_pre; all stopped at gear z 0.313-0.318; further push tilted the gear in
+     the hand (up to 40-180 deg). 19 starts at z >= 0.52 never turned vertical (no vertical IK above 0.46, section
+     37; script limitation). Inserted 0.
+ v2: + lower while turning, release on stall: all 63 reached the axle; stall at gear z 0.324 (= axle top 0.325),
+     xy 1.2-3.2 mm, tilt 3-5 deg, EE commanded 0.285-0.300 vs measured 0.337 (arm blocked). Released: gear stays on
+     the axle top. Inserted 1/63.
+ v3: fine-align hover at 0.335 until xy < 0.3 mm and tilt < 0.5 deg: never reached (xy p50 1.4-2.2 mm, max 3 mm,
+     tilt 0.4 deg, 400+ steps); joint-PD position control does not hold sub-mm xy. Inserted 0.
+Free-gear drop test (drop_tol.py, no robot, gear 5 mm above the axle top, 2 dirs each):
+ tilt 0: 0 mm 2/2 ON, 0.25-3 mm 0/2 | tilt 1: 0/2 at all offsets | tilt 2: 0 mm 1/2 | tilt 4: 0.25 mm 1/2, rest 0.
+ -> the gear goes onto the axle only at ~0 offset: effective clearance < 0.25 mm, no lead-in.
+Conclusion: insertion is not blocked by the route or the reward alone; the hole/axle fit needs < 0.25 mm alignment,
+while the arm (scripted, closed loop) holds 1-3 mm. Low-start retrain (lowliftcut) NOT run, per the decision rule.
+
+== 47. 11-13: thinner + chamfered peg; scripted insertion again ==
+Asset: scripts/make_gear_base_chamfer_peg.py -> assets/factory_gear_base_medium_chamfer.usd: medium axle flattened out of
+the SDF base mesh, new convexHull axle in the same body: r 3.25 mm (was 4.75; gear hole r 5.0 -> 1.75 mm radial
+clearance), 5 mm cone to tip r 1.5 mm, top base z 0.025 (world 0.325, unchanged). Config: PLACE_PEG_USD (Place and
+Place-LowStart peg); GearBase envs keep factory_gear_base_medium_only.usd.
+Free-gear drop (5 mm above the tip): ON at 0-3 mm offset for tilt 0/1/2/4 deg (all 2/2), 0/2 at 4-5 mm (section 46: only
+0 mm).
+Scripted v2 (descend, push, release on stall), 63 envs: inserted 6/63. Stall identical to the old peg (gear z 0.3238,
+EE 0.3367): not the peg. Diagnostics: same descent 10 cm beside the peg (bare shelf floor 0.30) stalls at EE 0.332;
+no gear, closed fingers at the peg stall at EE 0.357 (axle top), open at 0.337 (plate top 0.305) -> fingertips reach
+~3.2 cm below the EE, but this grasp holds the gear bottom only 0.8 cm below the EE: the fingertips hit the base plate
+while the gear bottom (0.329) is still 4 mm above the axle tip. With an axle top at 0.325 a held gear can never engage.
+Tall-axle diagnostic (scratchpad peg_tall45.usd, same axle with top base z 0.045 = world 0.345; config NOT changed):
+ push until stall then release: engaged ~2.2 cm, but the push against the plate tilted the gear ~8 deg -> wedged, 3/63.
+ release once the gear is ~8 mm on (gear root z <= 0.333, fingers clear of the plate): 61/63 seated (z 0.300, tilt 0,
+ xy p50 1.5 mm); 2 fell off the axle.
+=> learnable with: thinner chamfered axle + axle tall enough to engage before the fingertips reach the plate (+2 cm) +
+a release-on-the-axle step (open the gripper with the gear ~1 cm on). place_inserted is not grasp-gated (pays after a
+release); insert_depth / peg_align are held-only and PLACE_PRE (z_top) would move up 2 cm with a taller axle.
+Low-start retrain NOT started (the requested peg alone, top 0.325, does not insert).
+
+== 48. 11-13: tall chamfered axle in config + release reward; low-start smoke (lowrelease) ==
+Config: assets/factory_gear_base_medium_chamfer.usd regenerated with top base z 0.045 (world 0.345; script default
+--top 0.045); PLACE_AXLE_TOP = seat + 0.045; PLACE_PRE z seat + 0.045 -> + 0.065 (0.365; also moves insert_depth z_top,
+peg_align max_z, descend z_low, carry targets and the command). New term release_on_axle (mdp.place_release_open,
+weight 5): commanded finger openness (1 - target/0.8, from the gripper action's processed target) while the gear root is
+in z 0.326-0.340 (5-14 mm on the axle) within 4 mm of the axis; not grasp-gated. lifting_object hard cut at 8 cm
+(section 46) included.
+Scripted check on the config (scripted_insert7.py, release at root z <= 0.333): 62/63 seated; release_on_axle fires.
+Smoke: run 2026-11-13_09-44-40_place_lowrelease_smoke (resume main12 model_3924, LowStart, 256 envs, action_rate -0.005,
+100 it). drop 0, blow-up 0, nan 0. release_on_axle / insert_depth / inserted 0 at every logged iteration.
+ model_3975: gear z t50 0.68, xy 4-7 mm (<4 mm 80%), tilt 56 | 4000: z 0.66, xy 5 cm, tilt 77 | 4023: z 0.74, xy 6.5-7.6
+ cm (just inside the 8 cm lifting cut), tilt 103. Lowest held z p50 0.57-0.59 (start 0.46-0.55); P_pre zone 0, released
+ on axle 0, seated 0 at all checkpoints and seeds.
+=> same as section 45: the policy climbs back to the high tilted hover within ~50 steps, so the release band (0.3 m
+below) is never visited and the release term never pays. Insertion is physically feasible (scripted 62/63); the open
+problem is getting the policy to descend at all from the model_3924 prior.
+On paper, held at the release band pays descend ~45/step (base 20 + low 15 + upright 10) vs inserted 30/step after a
+release: a hold incentive once the band is reached.
+
+== 49. 11-13: low-start from fresh policies (no model_3924 prior), raised action noise ==
+Same config as section 48 (tall chamfered axle, release_on_axle 5, lifting cut 8 cm). LowStart, 256 envs, action_rate
+-0.005, 300 it planned.
+A) run 2026-11-13_10-58-58_place_lowfresh_3625: resume from a copy of bare model_3625 (ft_thick_blowguard_actrate5e-3)
+ with std_param x1.5 (mean std 1.25; copy in 2026-11-13_12-00-00_init3625_std15). Finished (model_3924). drop 0,
+ blow-up 0. release_on_axle / insert_depth / inserted 0 at every iteration; descend ~0.01-0.07.
+ model_3725: lowest held z p50 0.545, xy t150 27 cm | 3825: z 0.400, xy 18 cm | 3924: z 0.391, xy 11 cm, tilt p50 ~70.
+ P_pre zone 0, released 0, seated 0 (seeds 7, 42).
+B) run 2026-11-13_10-58-59_place_lowfresh_scratch: from scratch, init_noise_std 1.5. CRASHED at it 207: reward
+ -3.9e7 (physics blow-up), then PPO pushed std < 0 -> "normal expects all elements of std >= 0.0". Last ckpt model_200.
+ model_100: drop 16-20%, lowest held z p50 0.35 but xy 38 cm | model_200: drop 1.6%, blow-up 1.2-2.7%, z 0.46, xy 41 cm.
+ descend / release / inserted 0 (one blip, inserted 0.40 at it 25, from random drops).
+Dominant reward at the end (both): lifting_object (A 14.5, B 9.8) > grasp_lift_progress / carry_coarse.
+=> both fresh policies carry the gear OUT of the 8 cm lifting cut (11-41 cm from the peg) and collect lifting_object
+there. The cut removed lifting near the peg but left it fully paid elsewhere, so "leave the peg zone and hold it up" is
+the new optimum. A fresh prior and higher noise did not change this; the LowStart reward still needs lifting_object
+(and probably grasp_lift_progress / carry_coarse) off or bounded in this task, not only within 8 cm.
+
+== 50. 11-13: lifting terms gated like grasp_hold (paid only inside shelf 1); low-start from model_3625 ==
+Change: lifting_object and grasp_lift_progress now use _place_lift_gate(gate_radius None, x_min PLACE_X_OUT): paid only
+while gear x >= 0.50 (inside shelf 1), as grasp_hold (object_grasped_in_shelf1). Replaces the 8 cm peg cut and the
+x_off cut (0 inside shelf 1). In the low-start task all three holding terms are 0 at the start pose.
+Run 2026-11-13_12-36-22_place_lowshelfgate_3625: model_3625 copy with std x1.5 (as section 49 A), LowStart, 256 envs,
+action_rate -0.005, 300 it. Finished; no traceback; overflow lines 39.
+ Training: drop ~1.0 at it 3650-3675 (nothing pays holding), then the reward rises 0 -> 72 on lifting_object /
+ grasp_lift_progress / grasp_hold (2.2 / 1.3 / 1.0 at it 3924); descend / release_on_axle / inserted 0 throughout.
+ Eval (seeds 7, 42): model_3725 drop 28-31% | 3825 drop 28-38% | 3924 drop 25%, blow-up 6.6-7.8%. inserted 0, released
+ on axle 0, seated 0 at every checkpoint.
+ Gear path (model_3924 s7, p50): t0 (0.01, 0.60, 0.50) at the peg -> t10 (0.39, 0.21, 0.51) -> t20 (0.74, -0.15, 0.22)
+ inside shelf 1 for 100% of envs -> stays there (x >= 0.5 for 98% at t150), z 0.195-0.225 (shelf-1 floor).
+=> the policy carries the gear from the peg BACK into shelf 1 in ~20 steps to collect the shelf-1-only holding terms.
+Gating "pay only inside shelf 1" moved the hover from outside to inside shelf 1; in LowStart no holding term may pay
+anywhere the gear can reach (e.g. weight 0 for lifting_object / grasp_lift_progress / grasp_hold in the LowStart cfg).
+
+== 51. 11-13: LowStart with no holding reward at all (smoke, 100 it) ==
+Change (LowStart cfg only): lifting_object, grasp_lift_progress, grasp_hold weight 0. Place cfg unchanged.
+Run 2026-11-13_15-58-13_place_lownohold_smoke: model_3625 copy with std x1.5, 256 envs, action_rate -0.005, 100 it.
+No traceback; overflow lines 39.
+ Training: object_dropping 0.97-1.00 from it 3635 to 3724, no downward trend; episode length ~40 steps; reward -0.7 to
+ -2.0. descend peaks 0.002 (it 3655), release_on_axle / insert_depth / inserted 0 throughout.
+ Eval: model_3675 drop 99.6%, model_3724 drop 100% (both seeds), ~19 held steps per episode; blow-up 0; P_pre zone,
+ released on axle and seated all 0. Gear leaves toward +x and falls (t50 xy 0.45-0.85 m from the peg, z 0.21-0.39).
+Why: the only positive held rewards left in LowStart are near the peg (descend base 20, carry_coarse ~5 per step at the
+start pose), but they need the held streak (10 steps) while staying within ~8 cm. The model_3625 prior moves the gear off
+within ~3 steps and joint noise is std ~1.25 (x 0.5 rad scale), so staying is almost never sampled. Away from the peg
+holding pays nothing (or less than nothing, carry_coarse outer_offset -0.5), so a drop, which ends the episode, costs
+nothing.
+=> no new holding refuge, but nothing learnt either: drops are not recoverable in 100 it. Candidates: grasp_hold 0.5
+(user's fallback), noise back to model_3625's own std, a drop termination penalty.
+
+== 52. 11-13: LowStart grasp_hold 0.5 (paid anywhere) + model_3625 own noise (smoke, 100 it) ==
+Change (LowStart cfg only): grasp_hold = object_grasped (not shelf-1 gated) weight 0.5; lifting terms stay 0.
+Run 2026-11-13_22-17-51_place_lowhold05_smoke: resume original model_3625 (2026-11-01_19-59-17_ft_thick_blowguard_
+actrate5e-3, mean std 0.84), 256 envs, action_rate -0.005, 100 it. No traceback; overflow lines 39.
+ Training: object_dropping 1.00 from it 3635 to 3724 (no trend); episode length ~40; grasp_hold 0.015-0.034, carry_coarse
+ -0.10 to -0.21 (per episode, logged); descend / peg_align / insert_depth / release_on_axle / inserted 0 throughout.
+ Eval: model_3675 drop 98.8-99.6%, model_3724 drop 99.6%; blow-up 0; P_pre zone, released, seated 0.
+ Trace (model_3724 s7, p50 of envs still alive): the gripper stays closed (target 0.8), but the gear is carried off and
+ up at once: distance to P_pre 0.14 (t0) -> 0.34 (t5) -> 0.57 (t10) -> 0.76 m (t20), z 0.50 -> 0.68; ~half lost by t40
+ (z 0.45-0.48); survivors drift back to ~0.45 m, then are lost too.
+=> no holding refuge (nothing is held for long anywhere), but drops are not reduced either. The model_3625 prior
+leaves the peg in the first ~10 steps whatever the reward; away from P_pre, carry_coarse (outer_offset -0.5) costs up
+to ~-5/step held vs grasp_hold +0.5, so holding there is net negative and a drop costs nothing.
+
+== 53. 11-15: LowStart from scratch, carry_coarse offset 0 + drop penalty (smoke, 100 it) ==
+Change (LowStart cfg only): carry_coarse outer_offset -0.5 -> 0; drop_penalty = is_terminated_term(object_dropping)
+weight -1000 (x dt 0.02 = -20 per drop); grasp_hold 0.5 (paid anywhere) and lifting terms 0 as section 52.
+Run 2026-11-15_13-10-01_place_lowdrop_scratch_smoke: from scratch, default noise (std 1.00), 256 envs, action_rate
+-0.005, 100 it. No traceback; overflow lines 1.
+ Training: drop 0.04 (it 0) -> 0.47-0.53 (it 10-20) -> 0.35-0.43 (it 30-99); episode length 18 -> 320-416. descend 0
+ throughout; inserted 4.8 / 2.4 at it 50 / 60 and release_on_axle 0.0008 at it 60 (blips, then 0).
+ Eval model_50: drop 0-0.4%, timeout 99.6-100%, held 552-562 of 600 steps. Gear carried from the peg to shelf 1 by t30
+ and set down there still held: t100-300 gear (0.75-0.78, -0.20 to -0.23, 0.195), held 95-99%, grip target ~0.45.
+ Eval model_99: drop 80.5-88.7%, blow-up 0-0.4%; gear lifted to z 0.9-1.08 away from the peg, then lost.
+ Both: 0 steps held within 8 cm of the peg for every env (the gear leaves within 5 steps); P_pre zone, released, seated 0.
+Root cause found: arm_action is JointPositionAction with use_default_offset (scale 0.5); the default joint pose puts
+the EE at (0.75, 0.00, 0.30), inside shelf 1. Action 0 = go back to that pose, so a fresh (or any) policy that has not
+learnt a large, sustained offset drives the gear from the peg back into shelf 1 at every episode start. This is where
+model_50 parks (and where section 50 / 52 gears went). In LowStart, staying above the peg needs a precise nonzero action
+of order pan +1.5 rad from the start; it is never sampled, so the near-peg rewards are never seen.
+model_50 = a holding refuge: the gear rests on the shelf-1 floor still gripped (no drop risk), paid grasp_hold 0.5 +
+carry_coarse inner branch each step.
+=> for LowStart, action 0 must mean "stay at the start pose" (default joint pose = a low-start pose above the peg, or
+relative joint actions) before any reward tuning can be judged.
+
+== 54. 11-15: LowStart default joint pose = start pose above the peg (smoke, 100 it, scratch) ==
+Change (LowStart cfg only): robot init_state joint_pos (= arm_action offset) = place_lowstart_poses.json #9 (q 1.432,
+-0.651, -0.525, -0.535, -1.676, 5.742; EE (0.00, 0.62, 0.51)); action 0 now holds the gear above the peg. Rewards as 53.
+Run 2026-11-15_14-01-24_place_lowdefpose_smoke: scratch, std 1.00, 256 envs, action_rate -0.005, 100 it. No traceback;
+overflow lines 1.
+ Training: drop 0.05 -> 0.50 (it 20) -> 0.07-0.10 (it 80-99); episode length 18 -> 510-580. descend > 0 from it 5 (peak
+ 0.27 at it 60); carry_coarse up to 0.60. peg_align / insert_depth / release_on_axle / inserted 0 throughout.
+ Eval model_50: drop 0, held 591/600; gear lowered to z 0.339 but parked 15 cm to +y of the peg ((0.01, 0.77, 0.34)),
+ 0 steps within 8 cm.
+ Eval model_99: drop 3.1-3.9%, blow-up 0; gear lowered to z 0.295-0.30 (plate height) within ~30 steps, xy p50 8-9 cm
+ from the axle ((0.06, 0.67)); held within 8 cm of the peg >= 10 steps in 58% of envs, >= 100 steps in 23%, lowest
+ near-peg z 0.295. P_pre zone 0 (1 env xy<1cm & z<=0.40), released 0, seated 0.
+=> first LowStart run that stays near the peg, descends to seat height and keeps the gear: clear improvement on drops,
+near-peg hold and descend. Not yet on the axle: the gear is pressed onto the plate 6-9 cm beside it and held (carry_coarse
+with offset 0 pays ~13/step there, descend partly) - a beside-the-peg hold; xy alignment (< 4 mm) never reached.
+
+== 55. 11-15: LowStart default-pose run continued to 300 it (from smoke model_99) ==
+Run 2026-11-15_15-06-10_place_lowdefpose_300: resume 2026-11-15_14-01-24_place_lowdefpose_smoke model_99, same config
+(section 54), 256 envs, action_rate -0.005, 200 it (last model_298). No traceback; overflow lines 1.
+ Training: drop 0.37 (it 119, after resume) -> 0.23 (it 199) -> 0.00-0.01 (it 239-298); mean reward 2 -> 26 (it 199)
+ -> 440-450 (it 239-298), from descend 23-26 and carry_coarse 10-12 (logged per episode). peg_align / insert_depth
+ <= 0.0013, release_on_axle / inserted 0 throughout.
+ Eval (seeds 7, 42; drop 0, blow-up 0, inserted 0, released 0, seated 0 at every checkpoint):
+              xy to axle at end p50   min held xy p50   lowest held z p50   end pose
+   model_99   9.2 cm                  7.0 cm            0.295               on the plate beside the axle
+   model_200  4.6 cm                  1.4 cm            0.541               z 0.56
+   model_250  1.8 cm (< 2 cm 85%)     1.0 cm            0.463               z 0.645, tilt ~112 deg
+   model_298  1.7 cm (< 2 cm 81%)     0.6 cm            0.375               z 0.55, tilt ~120 deg; 132-144/256
+                                                                            envs dip to xy < 1 cm & z <= 0.40
+=> the side parking spot did not set: the gear moved in from 9 cm to < 2 cm of the axle (inside descend r_in). But it
+then went back up: the gear hovers at z ~0.55 with the gripper tilted ~110-120 deg and dips low only briefly. descend
+pays its base (20/step) for any held gear within r_in, whatever the height or tilt, and that base dominates the reward
+(section 48 estimate): a hover above the axle is the new optimum. xy < 4 mm (peg_align / insert_depth) and insertion
+never reached.
+
+== 56. 11-16: LowStart descend base shaped by height and tilt (smoke, 100 it from model_298) ==
+Change: place_descend_staged(base_shaped=True), LowStart only: base 20 -> 20 x low (0 at z 0.95 -> 1 at P_pre 0.365)
+x (1 - tanh(tilt / 60 deg)); hover z 0.55 / 120 deg pays ~0.6 instead of 20. Place keeps the constant base.
+Run 2026-11-16_13-33-14_place_lowbase_smoke: resume lowdefpose_300 model_298, 256 envs, action_rate -0.005, 100 it
+(last model_397). No traceback; overflow lines 2.
+ Training: drop 0.00-0.06; reward 4 -> 300-345 (descend 10-15, carry_coarse 10-14 per episode); peg_align up to 0.064
+ (it 358), insert_depth <= 0.002, release_on_axle / inserted 0.
+ Eval (seeds 7, 42; drop 0, blow-up 0; inserted / released / seated 0), p50 of the settled pose (t100-590):
+   model_298  z 0.55   tilt 122 deg  xy 1.6 cm
+   model_350  z 0.41   tilt  78 deg  xy 1.0 cm   lowest held z 0.389; 179-208/256 envs at xy < 1 cm & z <= 0.40
+   model_397  z 0.43   tilt  90 deg  xy 1.3 cm   lowest held z 0.413
+ All start at tilt 13 deg and rotate to 66-90 deg within 30 steps, then hold that pose to the end.
+=> the shaped base moved the hover down 12-14 cm (0.55 -> 0.41-0.43) and the tilt from 122 to 78-90 deg, but the policy
+settles again: still ~4-7 cm above P_pre (0.365), never vertical, xy never < 4 mm; no release or insertion.
+model_397 is slightly higher and more tilted than model_350.
+
+== 57. 11-16: offline per-term reward at the parked pose vs the target pose (LowStart, no training) ==
+scratchpad reward_compare.py: 64 envs, gear held, average of reward_manager._step_reward (weight x value per step,
+before x dt) over t 150-299. Pose A: model_350 policy (lowbase smoke). Poses B / C: scripted IK, gripper vertical, gear
+centred on the axle, held at z 0.41 / 0.365. Config = lowbase smoke (shaped descend base).
+  term          A policy350 (z 0.412, 78 deg, xy 1.0 cm)   B vertical z 0.41   C target z 0.365 (vertical)
+  descend       17.75                                       42.13               44.59
+  carry_coarse  15.04                                       15.09               15.90
+  carry_fine     1.28                                        1.40                4.59
+  peg_align      0                                           0                   4.19
+  insert_depth   0                                           0                   0.09
+  grasp_hold 0.50, reaching_object 0.87 at all three; action_rate -0.04 (A) / ~0 (B, C); everything else 0
+  TOTAL         35.40                                       59.99               70.73
+=> no term favours the 78 deg pose: the target pays +35/step (2x), +27 of it from descend (tilt factor 0.14 at 78 deg vs
+1 vertical), the rest from peg_align / carry_fine. Being vertical at the same height alone is +25/step. The reward
+already prefers the target; the parked pose is a local optimum carried over from model_298 (constant base, tilt 122 deg)
+rather than a reward-preferred pose.
+
+== 58. 11-16: shaped descend base, continue from model_350 (+200) vs from scratch (300) ==
+Same config as section 56 (LowStart, default pose above the peg, shaped descend base, grasp_hold 0.5, drop -1000).
+A) 2026-11-16_15-17-29_place_lowbase_cont350: resume lowbase smoke model_350, 200 it (last model_549).
+B) 2026-11-16_15-17-29_place_lowbase_scratch300: from scratch, std 1.0, 300 it (last model_299).
+No tracebacks. Eval (seeds 7, 42): drop 0, blow-up 0, inserted / released / seated 0 at every checkpoint.
+Settled pose (s7, t100-500, p50; EE tilt from FK):
+              gear z   xy to axle   EE tilt (p10-p90)
+  model_350   0.411    1.0 cm       78 deg (76-79)      start of A
+  A 450       0.422    1.3 cm       98 deg
+  A 549       0.417    1.6 cm       90 deg (87-91)
+  B 200       0.614    4.3 cm       31 deg (30-33)
+  B 299       0.487    3.6 cm       16 deg (16-17), < 30 deg in 100% of envs
+Training: B had insertion blips (inserted 0.2-3.3 at it 5, 22, 25, 26, 31) while dropping 25-50%: gears dropped above
+the axle by a randomly opened gripper (peg_align 0, descend ~0); none later, never sustained.
+=> A: the 35/step gap did not pull the parked policy vertical in 200 it (78 -> 90 deg). B: learning without the habit
+stays near vertical (16 deg) and is still descending (0.61 -> 0.49 between it 200 and 299), but is higher and farther
+from the axle (3.6 cm) than A; not yet at P_pre (0.365) or xy < 4 mm.
+
+== 59. 11-16: scratch policy (section 58 B) continued to 600 it ==
+Run 2026-11-16_16-10-38_place_lowbase_scr600: resume lowbase_scratch300 model_299, same config, 300 it (last model_598).
+No traceback. Eval (seeds 7, 42); settled pose = s7 t100-500 p50, tilt from FK:
+              drop        settled z   xy to axle (< 4 mm)   tilt    P_pre zone (envs)   released on axle   seated
+  model_400   0           0.378       11 mm (5%)            4 deg   90-106              0                  0
+  model_500   9.8-12.9%   0.361       20 mm (2%)            9 deg   170-185             2                  0
+  model_598   0           0.384       2.7 mm (80%)          13 deg  0                   0                  0
+ model_500: lowest gear z p50 0.321 (inside the release band); lost gears end beside the axle (xy p50 7.5 cm, z
+ 0.295-0.39), i.e. pushed down off-centre and slipped. model_598: no drops, centred within 4 mm in 80% of envs, near
+ vertical, but 1.9 cm above P_pre (gear bottom ~4 cm above the axle tip).
+=> first policy that is aligned and vertical over the axle. It went lower at it 500 (2 releases on the axle, no seat)
+but lost 10-13% of gears off-centre, and by it 598 it holds back just above P_pre with 0 drops (likely the drop penalty
+outweighing the descent once off-centre pushes drop the gear). Insertion still 0.
+
+== 60. 11-16: today's fixes on the ORIGINAL scene height (shelf-2 floor 0.20, peg y 0.70), smoke 100 it ==
+Offline vertical IK (scratchpad ik_vert_orig.py, gear centred over the axle at (0, 0.70), same safety rule as
+ik_lowstart.py): safe from seated 0.200 up to gear z 0.38 (s3 0.91 -> 0.50); 0.40 unsafe (s3 0.37), 0.42 s3 0.12,
+0.45 no IK. -> low-start poses at gear z 0.33-0.37 (14 poses, tilt 0 except one 5 deg; scratchpad
+place_lowstart_poses_orig.json), default joint pose = the central one (gear (0, 0.70, 0.35)).
+Config: env overrides SHELF_PLACE_SHELF2_DZ=0.0, SHELF_PLACE_PEG_Y=0.70, SHELF_PLACE_LOWSTART_POSES,
+SHELF_PLACE_LOWSTART_DEFAULT_Q (defaults unchanged). Same chamfered tall axle, base still yawed -90 deg (plate on the
+floor). Seat 0.200, P_pre 0.265, release band 0.226-0.240. Sim check: held 16/16, action 0 settles at (0, 0.70, 0.35).
+Run 2026-11-16_17-15-43_place_loworig_scratch_smoke: scratch, std 1.0, 256 envs, action_rate -0.005, rewards as
+section 58 (shaped descend, grasp_hold 0.5, drop -1000, lifting 0). No traceback.
+ Training: drop 0.03 -> 0.11-0.22; descend rising to 0.43 at it 99; one insertion blip (inserted 0.86 at it 50).
+ Eval (orig_stats.py, peg (0, 0.70)):
+   model_50  drop 0.4-0.8%  settled z 0.203-0.204  xy 75 mm  tilt 18 deg  seated 0
+   model_99  drop 0-0.4%    settled z 0.200        xy 54-57 mm (< 4 mm 0%)  tilt 7 deg  seated 0
+ Gear is lowered all the way to plate height (0.200) and kept gripped, but 5.5-7.5 cm beside the axle.
+=> the fixes carry over to the original height: no drops, near-vertical gripper, full descent within 100 it from
+scratch (raised scene at the same stage, section 54 model_99: z 0.295, xy 8-9 cm). Same next stage as there
+(beside-the-axle hold, then alignment); not trained further.
+
+== 61. 11-16: original-height run continued from model_99 (+200 it) ==
+Run 2026-11-16_17-37-57_place_loworig_cont200 (env overrides as section 60), resume model_99, 200 it (last model_298,
+finished 17:50, no traceback). Training log: drop 0.07-0.18; descend 0.01 -> 1.18 per episode (rising at the end);
+peg_align / insert_depth / release_on_axle / inserted ~0.
+ Eval (deterministic, seeds 7, 42):
+   model_200  drop 0-1.6%  gear set on the shelf-2 floor ~22 cm from the axle (p50 (0.21, 0.73, 0.20)), held 94% at
+              t20 -> 48% at t400 (partly let go), tilt 12 deg; seated 0
+   model_298  drop 0       gear lifted to z 0.85 and pulled back over the robot base (p50 (0.04, -0.11, 0.85)) within
+              ~50 steps, held 100%, tilt 101 deg; seated 0
+=> worse than model_99 (section 60: on the plate 5.5 cm from the axle, 7 deg): the deterministic policy moved away from
+the axle, at model_298 to a new high parking spot over the robot, even though the stochastic training return
+(descend) was rising. Not used for the presentation.
+
+== 62. 11-17: drop penalty -1000 -> -200, from model_598 (raised scene), smoke 100 it ==
+Run 2026-11-17_20-31-35_place_lowdrop200_smoke: resume lowbase_scr600 model_598, LowStart, 256 envs, action_rate -0.005,
+env.rewards.drop_penalty.weight=-200 (CLI override, config unchanged), 100 it (last model_697). No traceback.
+ Training: descend 2.9 -> 38 per episode within 25 it; insert_depth 0 -> 0.013; drop 0.2% -> 3-6%; release_on_axle /
+ inserted 0.
+ Eval (seeds 7, 42; drop 0, blow-up 0, released on axle 0, seated 0):
+   model_650  lowest held z p50 0.379  P_pre zone 0       xy (t150) 13 mm  tilt (z <= 0.40) 5 deg
+   model_697  lowest held z p50 0.362  P_pre zone ~178/256 xy (t150) 12 mm  tilt (z <= 0.40) 10 deg
+=> 2 cm lower than model_598 and down to P_pre (0.365), but it stops there: descend's low term saturates at z_low =
+P_pre, carry_fine pulls back up to 0.365 below it, and insert_depth needs xy < 4 mm (lost: 2.7 -> 12 mm). Per step,
+held at P_pre pays ~71 (section 57) vs 30 seated after a release (all other terms held-only), so not releasing is
+optimal. Same failure as the user's other project (tray hover, fixed with a hold-in-zone scale and a larger release
+pay).
+
+== 63. 11-17: seated 100 + hold-in-zone scale 0.25 (LowStart only), from model_697, smoke 100 it ==
+Config (UR5ShelfRetrievalPlaceLowStartEnvCfg): inserted weight 30 -> 100; new param zone_scale on descend,
+carry_coarse, carry_fine, peg_align, insert_depth (mdp._zone_scale, default None = unchanged): x0.25 while the gear is
+within 4 mm of the axis with root z in the release band 0.326-0.340 (same band as release_on_axle). Held in the band
+then pays ~18/step vs 100 seated; hovering above the band is unchanged (seated must beat ~71). Not latched over the
+episode (a dip into the band is not penalised afterwards). Drop penalty -200 by CLI override as section 62.
+Run 2026-11-17_20-56-43_place_lowzone_smoke: resume lowdrop200_smoke model_697, 256 envs, action_rate -0.005, 100 it.
+ Training (last model_796, no traceback): descend 29-38 per episode; insert_depth <= 0.009; drop 4-8%;
+ release_on_axle / inserted 0 throughout.
+ Eval (seeds 7, 42; drop 0, blow-up 0, released on axle 0, seated 0):
+   model_750  lowest held z p50 0.355 (p10 0.343)  P_pre zone 144-157/256  xy (t150) 12 mm  tilt (z <= 0.40) 10 deg
+   model_796  lowest held z p50 0.345 (p10-p90 0.343-0.349)  P_pre zone 256/256  xy (t150) 7-8 mm  tilt 11 deg
+=> lower again (0.362 -> 0.345, every env) and better centred (12 -> 7 mm), but it stops at gear root ~0.345 = the
+axle top (PLACE_AXLE_TOP), 7 mm off the axis: the narrow p10-p90 (6 mm) suggests the gear rests on the axle tip off
+centre, i.e. a contact stop, not a reward stop. The release band (0.326-0.340, < 4 mm) is never entered, so the zone
+scale and inserted 100 are not reached yet. Next: centring within ~4 mm above the axle tip (peg_align pays
+5 x (1 - tanh(7/5)) = 0.6 at 7 mm vs 3.1 at 2 mm, a weak pull).
+
+== 64. 11-17: peg_align 5 -> 20 (CLI override), from model_796, smoke 100 it ==
+Run 2026-11-17_21-24-35_place_lowalign20_smoke: resume lowzone_smoke model_796, config as section 63 plus
+env.rewards.peg_align.weight=20, drop -200, 256 envs, action_rate -0.005, 100 it (last model_895). No traceback.
+ Training: peg_align 0.11 -> 0.8 per episode; descend 31-39; insert_depth <= 0.013; drop 4-10%; release_on_axle /
+ inserted 0 throughout.
+ Eval (seeds 7, 42; blow-up 0, released on axle 0, seated 0):
+   model_850  drop 7.0-7.4%  lowest held z p50 0.338 (p10 0.322-0.331)  xy (t150) 5-6 mm  tilt (z <= 0.40) 15 deg
+   model_895  drop 0         lowest held z p50 0.341                    xy (t150) 12 mm   tilt 8 deg
+=> model_850 reaches the release-band height (0.326-0.340) at 5 mm off the axis (band needs < 4 mm) and loses 7% of
+gears (off-centre pushes, as model_500 in section 59); by model_895 it backs off again to 0 drops at 12 mm. Same
+oscillation as sections 59/62: going down off-centre costs gears, the drop penalty pushes it back. The remaining gap
+is ~1-2 mm of xy precision.
+
+== 65. 11-17: scripted release off-centre (capture radius of the chamfered axle) ==
+scripted_insert7.py --release_z 0.333 --dx {0.003, 0.005, 0.007} (gear centred on a point dx off the axis in x, lowered,
+pushed, released at root z 0.333 or at a stall), 63 envs each; seated judged against the true axis (0, 0.62)
+(scratchpad si7_offset_stats.py: xy <= 2 mm, z <= 0.310, tilt <= 10 deg at the end).
+   aim 3 mm  release z 0.3325, xy 1.8 mm (the chamfer slid it in during the push)   seated 61/63
+   aim 5 mm  stall at z 0.3395, xy 3.8 mm (on the tip edge), released there           seated 0/63, gear tips over (111 deg)
+   aim 7 mm  stall at z 0.3372, xy 7.7 mm                                            seated 0/63, gear tips over (169 deg)
+=> capture radius ~3 mm: the 4 mm limit on release_on_axle / zone_scale / insert_depth is not too strict, widening it
+would pay releases that cannot seat. Releasing off-centre on the tip tips the gear off: the drops of model_500 /
+model_850 (sections 59, 64). The bottleneck is xy precision (policy 5-12 mm vs needed < 3 mm).
+Observations: object_position_in_robot_root_frame + generated_commands (P_pre) + joint pos/vel + last action, no
+noise; the gear-to-axle offset is only implicit (difference of two ~0.6 m values, mm-scale).
+
+== 66. 11-17: gear-to-axle offset observation (LowStart only), scratch 300 it ==
+Config (UR5ShelfRetrievalPlaceLowStartEnvCfg): new policy observation peg_offset = mdp.object_peg_xy_offset (gear xy -
+axle xy in the env frame, x100 so 1 = 1 cm, clipped +-5), appended after the existing terms. Input size changes, so
+no resume. Rewards as section 64 (zone scale 0.25, inserted 100; peg_align 20 and drop -200 by CLI override).
+Run 2026-11-17_22-15-30_place_lowobs_scratch300: scratch, seed 42, 256 envs, action_rate -0.005, 300 it.
+ Training (no traceback): drop 21-31% early (it 50-100) -> 3-4% by it 200-299; descend 0.06 -> 29; peg_align
+ 0 -> 0.45 (rising at the end); insert_depth <= 0.003; release_on_axle / inserted 0.
+ Eval (seeds 7, 42; drop 0, blow-up 0, released 0, seated 0):
+   model_200  lowest held z 0.427  xy (t150) 36 mm  tilt (0.40-0.50) 43 deg
+   model_250  lowest held z 0.376  xy (t150) 11 mm  tilt (z <= 0.40) 30 deg
+   model_299  lowest held z 0.413  xy (t150) 18 mm  tilt (z <= 0.40) 16 deg
+=> vs the scratch run without the observation at the same stage (section 58 B, it 299: z 0.487, xy 36 mm, 16 deg):
+lower and closer (z 0.41, 18 mm), but far from the < 3 mm needed; not yet comparable with model_598 (2.7 mm), which
+took 600 it. peg_align still rising at it 299.
+Run 2026-11-18_13-28-58_place_lowobs_cont600: resume lowobs_scratch300 model_299, same config and overrides, 300 it.
+ Training (last model_598, no traceback): peg_align 0.8 -> 1.7 per episode; insert_depth 0.01 -> 0.03; descend
+ 36-40; drop 5-9%; release_on_axle / inserted 0 throughout.
+ Eval (seeds 7, 42; blow-up 0, released on axle 0, seated 0). Same-metric comparison (scratchpad settled_cmp.py:
+ per-env median over held steps t100-500, then p50 over envs):
+                          drop       settled z  xy p50   envs < 4 mm  envs ever < 3 mm at z <= 0.36
+   section 59 model_598   0          0.386      5.5 mm   11%          0
+   obs model_400          0          0.354      8.6 mm   0%           0
+   obs model_500          1.2-2.0%   0.351      8.9 mm   8%           19
+   obs model_598          0-0.4%     0.360      9.1 mm   17-21%       10-14
+ Note: section 59 reported model_598 at xy 2.7 mm / 80% < 4 mm from a different calculation that this script does
+ not reproduce; on the same metric it is 5.5 mm / 11%.
+=> with the offset observation: 2.6 cm lower than section 59 model_598, more envs within 4 mm (17-21% vs 11%) and
+some envs touch < 3 mm low down, but the median env is further off (9 mm vs 5.5 mm). No release, no seat.
+Run 2026-11-18_15-04-38_place_lowobs_cont900: resume lowobs_cont600 model_598, same config and overrides, 300 it.
+ Training (last model_897, no traceback): peg_align 1.6 -> 2.3 per episode; insert_depth 0.03 -> 0.06; drop 4-7%;
+ release_on_axle / inserted 0 throughout.
+ Eval (seeds 7, 42; drop 0, blow-up 0, released 0, seated 0), settled_cmp.py:
+   model_700  settled z 0.357  xy p50 7.2-8.2 mm  < 4 mm 4%  ever < 3 mm at z <= 0.36: 13-18 envs
+   model_800  settled z 0.355  xy p50 8.4-8.7 mm  < 4 mm 0%  ever < 3 mm: 22-24 envs
+   model_897  settled z 0.391  xy p50 8.0-8.5 mm  < 4 mm 0%  ever < 3 mm: 25-30 envs
+=> centring plateaus at a median 7-9 mm over 900 it; only brief < 3 mm passes (10% of envs), never a release. The
+training reward still rises but the deterministic policy does not get more precise.
+
+== 67. 11-18: model_897 (section 66 cont900) dwell time within 3 mm and gripper target (offline, eval logs) ==
+scratchpad dwell_grip.py on dropcause_obs900_897_s{7,42}.pt (whole episode, held, xy < 3 mm, z <= 0.36):
+ 48-49/256 envs pass within 3 mm; longest consecutive stay = 1 step in every env (total 1-5 steps per episode, 0 envs
+ with a run >= 5 steps). Gear z there p50 0.351 (above the axle top 0.345).
+ Gripper target (processed, 0.8 closed / 0 open): 0.800 at every in-zone step and at every held step of every env
+ (1 held step < 0.6 in 2 x 256 episodes); actual finger joint 0.449 inside vs 0.450 elsewhere.
+=> the gear does not stay within 3 mm (single-step passes of a gear wobbling ~8 mm off the axis), and the
+deterministic policy never moves the gripper toward open: the target sits at the 0.8 clip throughout.
+
+== 68. 11-18: raw gripper output and xy/z co-occurrence (offline, model_897 and earlier eval logs) ==
+Raw gripper action (scratchpad grip_raw.py / grip_raw_stats.py, model_897 seed 7, actor mean before the clip; target =
+0.4 + 0.4 raw clipped to [0, 0.8], so raw >= 1 is fully closed): held steps raw p1/p50/p90 4.75 / 5.81 / 6.55; over the
+axle (xy < 1 cm, z <= 0.36) p50 6.07; inside 3 mm p50 6.06. Gripper std in the checkpoint 0.856 -> a training sample
+reaches raw < 1 (any opening) at ~5.9 sigma, ~1e-9 per step. Gripper is locked closed; no gradient toward opening
+(every raw > 1 gives the same target).
+xy/z co-occurrence (xyz_joint.py, held steps, whole episode): of steps with xy <= 3 mm, z <= 0.345 in 0-1.8%
+(obs runs) / 0-2.2% (section 59 scratch), z <= 0.340 in 0-0.2%; steps held at z <= 0.345 are 6-18 mm off (p50). Centred
+when high, off-centre when low. (Section 59 model_598: 40796 held steps within 3 mm, all at z 0.381-0.388.)
+=> both confirmed: the gripper never explores opening, and "centred" and "low" do not happen at the same time.
+
+== 69. 11-18: finer arm action + gripper raw penalty + aligned descend gate (LowStart only), scratch 300 it ==
+Config (UR5ShelfRetrievalPlaceLowStartEnvCfg), on top of section 66:
+ - arm_action scale 0.5 -> 0.1 (rad per unit action, around the default pose above the axle)
+ - new term gripper_raw = mdp.action_raw_excess (sum relu(|raw| - 1.2)^2 on gripper_action), weight -0.5
+ - descend r_in 0.02 -> 0.004, r_out 0.08 -> 0.02 (lowering pays fully only within 4 mm of the axis)
+Gripper action (target 0.4 + 0.4 raw, clip [0, 0.8]) unchanged. peg_align 20 and drop -200 by CLI override.
+Run 2026-11-18_17-17-47_place_lowfine_scratch300: scratch, seed 42, 256 envs, action_rate -0.005, 300 it.
+ Training (no traceback): drop 14% (it 50) -> 2% (it 100) -> 0 from it 150; peg_align 0 -> 14.4 per episode;
+ insert_depth 0 -> 1.66; descend 25-34; gripper_raw -0.65 -> -0.31; release_on_axle ~0, inserted 0.
+ Eval (seeds 7, 42; drop 0, blow-up 0, released 0, seated 0; identical across seeds):
+   model_200  settled z 0.358  xy p50 0.8 mm  < 3 mm 100% of envs
+   model_250  settled z 0.355  xy p50 0.6 mm  < 3 mm 100%
+   model_299  settled z 0.356  xy p50 0.3 mm  < 3 mm 100%, one continuous stay of 571-575 steps per env
+ xy <= 3 mm and z <= 0.345 together: 0 (the gear never goes below 0.355).
+ Raw gripper (model_299, seed 7): p1/p50/p90 1.56 / 1.57 / 1.58 (was ~6); gripper std 0.50 -> a training sample
+ starts opening (raw < 1) on ~25% of steps, target < 0.4 on ~3%. Deterministic target still 0.800 at every step.
+=> centring solved (0.3 mm, held for the whole episode, from scratch in 200 it) and the gripper is no longer locked.
+Remaining: the gear hovers at root z 0.356, ~1.5 cm above the release band (0.326-0.340). Likely the zone scale: held
+in the band pays x0.25 (~85 -> ~25 per step), so the step into the band loses reward before any release can pay.
+
+== 70. 11-19: zone scale with a 15-step grace (LowStart only), from section 69 model_299, smoke 100 it ==
+Config: zone_scale gets a 7th element grace = 15: x0.25 only after more than 15 consecutive steps in the release band
+(mdp._zone_scale keeps a per-env count, once per control step, reset each episode). Everything else as section 69.
+Run 2026-11-19_19-01-27_place_lowgrace_smoke: resume lowfine_scratch300 model_299, 256 envs, action_rate -0.005, drop
+-200 and peg_align 20 by CLI override, 100 it.
+ Training (last model_398, no traceback): release_on_axle > 0 for the first time (0.014 at it 325 -> 0.005 at it 398,
+ i.e. sampled partial openings in the band), insert_depth 2.2-2.9, peg_align 15-16, drop 0-0.4%; inserted 0.
+ Eval (seeds 7, 42; drop 0, blow-up 0, released 0, seated 0):
+   model_350  settled z 0.3505  xy 0.4 mm  (every env, p10 = p90)
+   model_398  settled z 0.3531  xy 0.3 mm
+ never below 0.345; raw gripper p50 1.26 (std 0.50: a sample starts opening on ~38% of steps, target < 0.4 on ~7%,
+ fully open ~0.4%); deterministic target 0.800 throughout.
+=> grace moved the hover only 3-6 mm lower. Entering the band still nets a loss after 15 steps unless a release seats
+the gear, and in training no release has seated one (inserted 0): partial sampled openings in the band have not
+produced a seat. The release itself has not been discovered.
+
+== 71. 11-20: how far / how long must the gripper open to seat? (scripted, no policy) ==
+scratchpad scripted_insert8.py (= scripted_insert7 with --grip_target, --open_steps, arm scale read from the env:
+LowStart is now 0.1), centred (dx 0), released at gear root z 0.333 (band), 63 envs each:
+   target 0.0 (open)   held open   seated 63/63  (z <= 0.320 3 steps after the release, seated in 4-5)
+   target 0.2          held open   seated 62/63
+   target 0.4          held open   seated 63/63  (seated in 4-7 steps)
+   target 0.6          held open   seated 0/63   (gear slips to z 0.327 and stays gripped)
+   target 0.4, open 1 step then closed   seated 0/63   (slips ~1 cm, re-gripped tilted 8 deg)
+   target 0.4, open 2 steps              seated 0/63   (tilt 15 deg)
+   target 0.4, open 3 steps              seated 27/63
+=> a seat needs the target <= ~0.4 (raw <= 0) held for >= 3-4 consecutive steps. The policy's noise gives raw < 0 on
+~7% of single steps (section 70), so 3 in a row ~3e-4 per step, and 1-2 step openings re-grip the gear tilted. This is
+why no sampled opening has seated a gear.
+
+== 72. 11-20: one-way release latch + 30% band starts (LowStart only), from section 70 model_398, smoke 100 it ==
+Code: mdp.LatchedReleaseJointPositionAction(Cfg) (gripper: once the clipped target < 0.4 it stays at 0 for the rest of
+the episode; logs Latch/{none, in_band, centred_above, away} by the gear position at the trigger step, Latch/seated
+and Latch/seated_after_band_latch per finished episode); mdp.reset_held_at_pose gets band_poses_file / band_frac.
+Band poses: assets/place_lowstart_band_poses.json, 189 poses recorded in sim from the scripted insertion (gear root
+z 0.331-0.338, xy < 1 mm, tilt < 0.6 deg). Config: gripper scale / offset / clip unchanged; band_frac 0.3 (env var
+SHELF_PLACE_LOWSTART_BAND_FRAC; off when SHELF_PLACE_LOWSTART_POSES is set). Everything else as section 70.
+Sim check (scratchpad latch_check.py, 128 envs, hold pose, one-step gripper dip at t 20): band starts 40/128, held 100%
+at z 0.3347; the dip latched every env open; band starts seated 40/40 by t 30; trigger classes correct (band starts
+all in_band; others centred_above / away); Latch/* reach extras["log"].
+Run 2026-11-20_15-00-38_place_lowlatch_smoke: resume lowgrace_smoke model_398, 256 envs, action_rate -0.005, drop
+-200 and peg_align 20 by CLI override, 100 it.
+Results (72, drop -200, run 2026-11-20_15-00-38_place_lowlatch_smoke):
+  Training Latch/*: none 67% (it400) -> 99% (it497); in_band max 8%; away 0-25% falling; seated 6-8% at it400-420 then 0; seated_after_band_latch 0 throughout.
+  Eval (deterministic, band starts on) model_450 / model_497: inserted 0%, seated 0; gear centred xy ~0.0 mm, held at z 0.352 / 0.348 (above band top 0.340) for the whole episode, even from band starts.
+  model_497 no band starts (seed 7): all 256 centred by t50, z 0.348, released 0, seated 0. Raw gripper p50 1.37 (target 0.8); real gripper std 0.39 (checkpoint), so P(sample < 0) ~0.02%/step. (grip_raw_stats' fixed 0.856 std overstated this as 5%.)
+== 73. 11-20: same as 72 but drop -20 (user's choice), from model_398, run 2026-11-20_16-48-37_place_lowlatch_d20_smoke ==
+  Training Latch/*: none 54% -> 100% at it450-460 and 490-497; in_band 0-8%, one batch 37.5% at it480; away 2-23%, not rising; seated 6-8% at it400-410 then 0. Episode_Reward/drop_penalty ~0 in both runs (only -0.004 at most).
+  Reading: drop penalty size is not the driver (it barely fires). The policy hovers at z ~0.348, just above the zone-scale band (z_max 0.340), where held-gated shaping is paid at full scale, so releasing forfeits that shaping for the rest of the episode = hover trap again, just 8 mm higher.
+== 74. 11-21: zone top 0.340 -> 0.36, zone scale 0.25 -> 0 (grace 15 kept), drop -20, from model_398, run 2026-11-21_19-26-08_place_lowzone36_smoke ==
+Results (73, drop -20) eval: model_450 hovers z 0.356, model_497 z 0.366 (= P_pre), centred xy ~0, inserted 0%.
+Results (74): training Latch none 71% -> 94%, in_band 0-12%, seated 12.5% at it450 only, then 0. Eval model_450 / model_497: hover z 0.367 (just above zone top 0.36), centred xy ~0, inserted 0% (1/512 seated). Hover moved up to just outside the zero zone, as predicted. Next (needs approval): one-way zero, i.e. once centred for 15 steps, held shaping = 0 for the rest of the episode wherever the gear goes.
+== 75. 11-21: one-way cumulative zone (sticky): once 15 total steps within 4 mm of the axis at z <= 0.36, held shaping x0 for the rest of the episode. drop -20, from model_398, run 2026-11-21_19-50-03_place_lowsticky_smoke ==
+Results (75): training releases up a lot (Latch/none 58% -> 8-27%), but mostly centred_above (54-81% late); in_band 0-6% except one batch 37.5% (it480); away spiky (23% it410, 33% it460, 29% it490, 0% it497), no steady rise; seated 33% at it430 (one batch), 4% it490, else 0. carry_fine per episode flat ~0.13 to it480, then 0.38 -> 0.75 at it490-497 (shaping coming back).
+  Eval model_450: hover z 0.358, model_497: z 0.370 (above the counter's z <= 0.36 gate), xy ~1 mm, 0 seated / 512 each. Deterministic policy never releases.
+  Reading: the policy dodges the trigger by staying above z 0.36 so the counter never fills, and keeps the shaping. Any spatial gate on the trigger leaves "stay outside" open while held shaping pays per step. Candidate root fix: make the held shaping progress-based (potential difference per step), so hovering pays 0 anywhere.
+== 76. 11-21: progress form for descend/carry_coarse/carry_fine/peg_align/insert_depth (gamma 0.99 * phi_t - phi_(t-1)), zone scale off; latch + band 0.3 kept; drop -20; from model_398; run 2026-11-21_22-25-23_place_lowprog_smoke ==
+Results (76): training Latch/* (avg it399-447 -> it448-497): none 39 -> 15%, in_band 7 -> 2%, centred_above 44 -> 76%, away 10 -> 7%, seated 5.5 -> 3.5% (single batches up to 37.5% at it410, 12.5% at it450/490). Hold terms now slightly negative per episode (descend ~-0.16, peg_align ~-0.08).
+  Eval model_450: hover z 0.363, model_497: z 0.381 (higher than any earlier run), xy ~1 mm, never releases, 1/512 seated.
+  Same 5-run comparison (seated first half -> second half): latch -200 3.3 -> 1.7, d20 1.0 -> 0.4, zone36 2.3 -> 2.1, sticky 3.7 -> 7.9, prog 5.5 -> 3.5.
+  Reading: progress form removed the hover payoff (training releases are now common), but phi is held-gated, so every release (seat or not) sends phi -> 0 and the shaping summed over an episode is ~ -phi_start whatever the path. Descending before release gains nothing net, so releases happen from the hover height (centred_above, z ~0.36-0.38, above the axle top 0.345) and rarely seat. Only the seat bonus distinguishes, and from the actor mean the policy still holds.
+  Candidate next: in progress mode compute phi from the gear pose without the held gate, so a gear released onto the axle (and a seated gear) keeps its phi and descending before release pays.
+== 77. 11-22: as 76, plus held_gate False on the five progress terms (phi from gear pose alone). drop -20, from model_398, run 2026-11-22_00-00-39_place_lowprogpose_smoke ==
+Results (77): training Latch/* (first half -> second half): none 54 -> 24%, in_band 3.3 -> 5.4% (batches 17-37% at it450-480), centred_above 32 -> 61%, away 11.5 -> 9.4%, seated 5.2 -> 3.8%. In-band batches of 17-37% (it450/470/480) came with seated 0.
+  Eval model_450: hover z 0.361, model_497: z 0.377, xy ~1 mm, never releases, 1/512 seated. Same outcome as 72-76.
+  Open question: in-band releases in training do not seat (seated_after_band_latch 0 in all six runs), while the scripted / sim-check in-band release seats ~100%. Next: stochastic rollout logging each latch event (gear pose, tilt, EE velocity at the trigger and over the next ~20 steps) to see why.
+== 78. 11-22: release diagnostic, model_497 of section 77, LowStart, 256 envs, one episode, stochastic (checkpoint std) and deterministic (scratchpad release_diag.py / release_diag_stats.py) ==
+  Held gear is tilted ~22.5 deg while hovering (p10/50/90 20/22.5/27 sto, 22/22.5/31 det). The scripted inserts that seat had tilt < 0.6 deg. (lowstart_stats2 "tilt p50 by z <=0.40 20-29" showed this in every run.)
+  Stochastic: 199/256 latched; 189 centred_above (trigger xy 3.0 mm, z 0.372, tilt 23 deg, EE 90 mm/s) -> +20 steps tilt 111 deg, 13 seated (7%). Hover jitter from action noise: per-step gear xy move p50 1.45 mm (det 0), xy p50 1.4 mm (det 1.2). Moderate, not the main cause.
+  "in_band" latches are band-start artifacts: all at t = 2-4 of the episode, EE 400-640 mm/s, tilt 27-99 deg, xy 4-13 mm. From a band start the policy lifts the gear to its hover height (z 0.334 -> 0.364 within 5 steps, EE ~440 mm/s), tilting it in the grip. Explains seated_after_band_latch 0 in all six runs (not a logging bug). Band starts as implemented do not give clean in-band releases.
+  Not an issue: steps left at release (p50 364, min 13).
+== 79. 11-23: tilt source, model_497 (section 77), deterministic, band starts off (scratchpad tilt_diag.py / tilt_diag_stats.py) ==
+  Gear axis vs gripper approach axis: 0.0-0.1 deg at every step (the gear is rigid in the grip). The gripper itself tilts: reset 10 deg (p50; start poses 5-20), t5 5.6, t20 20.9, t50-t400 22.5 deg from straight down, while the gear descends 0.496 -> 0.377. So the policy turns the gripper to ~22.5 deg on the way down and holds it there.
+  The scripted insert that seats first turns the gripper vertical (< 1 deg) and only then descends. The only vertical incentive in the reward is the descend term's upright factor, tilt_std 60 deg: at 22.5 deg it still pays 0.64 of vertical, too weak for a 3 mm / few-degree insertion. Arm clip only limits shoulder pan/lift (not binding here).
+== 80. 11-23: as 77 + gear-upright factor (1 - tilt/30deg)^2 on descend/peg_align/insert_depth (progress, pose-based). drop -20, from model_398, run 2026-11-23_16-51-00_place_lowvert_smoke ==
+  Tilt check (80), deterministic, band off: hover tilt model_425 29.1 deg, model_450 29.6 deg (was 22.5 at model_497 of 77), hover z 0.353 / 0.350. Tilt moved UP to just under the factor's zero point (30 deg), where the three terms' phi ~ 0.
+  Reading: the progress form gamma * phi_t - phi_(t-1) with gamma 0.99 pays (gamma - 1) * phi = -0.01 phi every step phi is held, i.e. ~6 phi over a 600-step episode, far more than the one-time phi lost by tilting to phi = 0. So the policy drives phi to 0 (here: tilt to 30 deg). Same effect likely raised the hover in 76-77 (z 0.377-0.381, lower descend phi). Fix: gamma 1 (pure difference), so holding any phi costs 0 and only changes in phi pay.
+Results (80): training Latch/* (first half -> second half): none 35 -> 3.6%, in_band 4.4 -> 6.5%, centred_above 49 -> 83%, away 12 -> 7%, seated 6.6 -> 7.9% (last batch it497 41.7%).
+  Eval (deterministic) model_450 / model_497: hover z 0.350-0.351, tilt ~29-30 deg, releases 0-2 per 256, inserted 0-0.8% (3/512 seated at model_450, 0 at model_497).
+  Stochastic release diagnostic model_497: 254/256 latch; 41/256 seated (16%), best so far (section 78: 14/256). centred_above n 197 (z 0.348, tilt 28 deg, xy 2.7 mm) seated 33; in_band n 30 (tilt 42 deg) seated 3; away n 27 seated 0. Seats happen despite ~28 deg tilt when released ~3 mm above the axle top.
+  Deterministic policy still does not release: the release is driven by action noise, not the actor mean.
+== 81. 11-23: as 80 but progress gamma 1.0 (pure difference). drop -20, from model_398, run 2026-11-23_17-59-39_place_lowg1_smoke ==
+  CORRECTION (81): model_398 (the start of 72-81) already hovers at tilt 29.6 deg, z 0.353 (tilt_diag). So the tilt did not rise in 80/81; it never moved from the start. The gamma 0.99 explanation in 80 is unsupported. With zero point 30 deg the factor and its slope are ~0 at 29.6 deg: no gradient toward vertical. model_450 of 81 (gamma 1): 29.3 deg. (Section 77 did lower it to 22.5 deg, while raising the hover to 0.377.)
+== 82. 11-23: as 81 (gamma 1) but vertical_zero_deg 60 (29.6 deg -> 0.26 with slope, 5 deg -> 0.84). Per user rule: tilt not moving after 50 it -> relax tolerance. ==
+Results (81, gamma 1, zero 30): training Latch/* none 39 -> 7%, in_band 5.5 -> 8.4%, centred_above 44 -> 75%, away 11.7 -> 9.6%, seated 5.7 -> 8.1%. Deterministic eval model_450/497: 0/512 each, hover z 0.354/0.357, no releases. Tilt model_450 29.3, model_497 27.3 deg (from 29.6). Stochastic release check model_497: 253/256 latch, 28/256 seated (11%; section 80: 41/256), all from centred_above (z 0.351, tilt 27.6, xy 2.9 mm).
+Results (82, zero 60, gamma 1): tilt model_398 29.6 -> model_425 29.6 -> model_450 27.8 -> model_497 23.2 deg, but hover z 0.353 -> 0.357 -> 0.372 (straighter = higher). Training Latch/*: none 36 -> 20%, in_band 3.5 -> 1.5%, centred_above 51 -> 71%, away 9.4 -> 7.0%, seated 6.1 -> 5.8%. Deterministic eval 0/512 both. Stochastic release check model_497: 237/256 latch, 15/256 seated (6%; centred_above z 0.366, tilt 23.7).
+  Action-space check: arm target = default joint pos + 0.1 * raw. The vertical in-band poses (band poses file, 189) need raw p50 [-0.4, 4.4, -5.8, 2.8, 1.1, 0] (max |raw| p50 5.8) from the default; the low-start poses need max |raw| ~1.2. Policy std (arm) 0.14-1.17. So upright-and-low sits ~4-6 raw units away from where the policy starts, and tilting is the cheap way to get low; straightening alone rises.
+== 83. 11-23: arm action recentred (offset = median band pose, use_default_offset False), scratch 300 it; reward as 82 (progress gamma 1, pose-based, upright zero 60, latch, band 0.3, drop -20); run 2026-11-23_18-49-54_place_lowrecentre_scratch300 ==
+Results (83): deterministic eval (band starts 0.3) inserted model_150 39.8 / 44.1%, model_299 40.2 / 42.2% (seeds 42 / 7), drops 7-14%. lowstart_stats2 crashed (no held steps: the gear is never held).
+  But the policy releases at step 0 in every episode (latch step p50 0, EE move before release 0 mm): it never carries. Seats come from (a) band starts (stochastic check: in_band n 87, seated 81) and (b) normal starts whose start pose is already centred: det, band off, model_299: start xy < 2 mm n 66 seated 47 (71%, dropped from z ~0.5), start xy > 8 mm n 190 seated 9. So 22% from normal starts, all from pre-centred poses.
+  Cause: the gripper target 0.4 + 0.4 * raw crosses the latch (0.4) at raw < 0, so a fresh policy (raw mean ~0, std 1) latches at step 0-1 and learns "release immediately" (pays on 30% band + 26% centred starts) before it can learn to carry. Earlier latch runs resumed from model_398 (gripper raw ~1.4), so this did not show.
+  Training: Latch/none 0 from it0; away 46-96%; seated 4-50% by batch.
+== 84. 11-23: as 83 + latch grace 30 steps (LatchedReleaseJointPositionActionCfg.latch_grace_steps 30: latch blocked and finger target forced to 0.8 for the first 30 steps of each episode; LowStart only). Scratch 300 it, run 2026-11-23_20-55-03_place_lowgrace_scratch300 ==
+Results (84): deterministic eval (band starts 0.3) inserted model_150 29.7 / 28.1%, model_299 43.8 / 40.6% (seeds 7 / 42), drops 5.5-9.4%. Gear held ~20 steps/ep, lowest held z p50 0.320 (model_299), seated by t50 at z 0.300.
+  Deterministic, band off (tilt_diag): latch step p10/50/90 30/30/33, i.e. the release fires as soon as the grace ends. model_150 seated 21/256, model_299 55/256 (21%). By start offset (xy at the first logged step): near-centred group n 66 seated 7 (150) / 14 (299); start xy > 8 mm n 190 seated 14 / 41 (section 83: 9/190). At the latch (model_299): xy p50 7-8 mm, z 0.319-0.324, tilt 13-21 deg.
+  Stochastic release check model_299: 255/256 latch, 88/256 seated (34%); in_band n 29 seated 12, centred_above n 16 seated 1, away n 210 seated 69 (trigger xy 8.4 mm, z 0.327).
+  Reading: the policy now carries (uncentred starts seat 22%, from 5% in 83), but it releases at the first allowed step, ~7 mm off the axis, and relies on the gear sliding on. Still rising from it150 to it299.
+  xy trajectory check (84, model_299, deterministic band off; tiltdiag_gr_299): late releases are ~absent (latch >= step 40: 2/256 det, 1/256 sto), so "past step 30" cannot be observed. Before the release: xy p50 t12 4.3 mm, t16 3.9, t20 2.7 (221/256 within 4 mm, z 0.333 = in band, tilt 5.9 deg), then t22 3.4, t24 5.2, t26 5.8, t30 7.5, t32 8.4 mm (within 4 mm: 64/256), z 0.333 -> 0.320, tilt 5.9 -> 14.3 deg. The gear is centred and in band at t18-20, then pushed down while held closed, jams, tilts and slides off the axis. Waiting longer makes the offset worse, so resuming was skipped (user rule: no improvement past ~30 -> gate the latch).
+== 85. 11-24: as 84 + latch xy gate: after the 30-step grace the latch is allowed only within 4 mm of the axis (LatchedReleaseJointPositionActionCfg.latch_max_xy 0.004; blocked steps held at target 0.8, same as the grace). Scratch 300 it, run 2026-11-24_12-07-24_place_lowgate4_scratch300 ==
+Results (85): deterministic eval (band 0.3) inserted model_150 0.0 / 0.4%, model_299 21.5 / 30.1% (seeds 42 / 7); section 84 was 28-30 / 41-44%. Drops 0-2.3%.
+  Deterministic, band off (tilt_diag): model_150 seated 2/256, latched 2/256: from t20 to the end the gear hovers centred (xy p50 1.8 mm, 253-255/256 within 4 mm), z 0.323, tilt 0.6 deg, held closed, never released. model_299 seated 14/256, latched 30/256 (step p50 32): most hover at xy p50 10.6 mm (17/256 within 4 mm), z 0.332, tilt 30-36 deg, outside the gate.
+  Training Latch/* per 50 it: none 25-28% throughout (84: ~0), in_band 24 -> 42 -> 31%, away 0 -> 17%, seated 19/15/29/25/29/22% (84: 21/12/24/13/20/30%).
+  Stochastic release check model_299: latched 163/256, seated 72 (28%). in_band n 67 seated 4 (trigger tilt 82 deg), centred_above n 37 seated 0, away n 59 seated 55: those "away" triggers are at z 0.300, xy 1.4 mm, i.e. the gear was pushed fully onto the axle while held and released afterwards.
+  Reading: the xy gate brought the hover trap back. From the actor mean the policy never releases (model_150 parks centred, upright and in band; model_299 parks 10 mm off, tilted). Seats in training come from noise. Section 84 released deterministically because the grace end was a fixed time the mean output could cross. Not resumed.
+  Candidate next (needs approval): drop the xy gate, set grace 18 instead of 30 (in 84 the gear was centred and in band at t18-20 and the det policy released right at the grace end).
+== 86. 11-24: latch xy gate off, grace 30 -> 18 (else as 84). Scratch 300 it, run 2026-11-24_13-06-33_place_lowgrace18_scratch300 ==
+  Timing by start distance (section 84 model_299, det, band off; "good" = xy < 4 mm, z <= 0.340, tilt < 10 deg; start xy at the first logged step, quartiles 7.3 / 13.9 / 17.7 mm): all four quartiles reach good by t29 (62/57/59/63 of ~64), first good step p50 18 / 19 / 18 / 18 (p10-p90 16-21), last good step p50 21-22. Good share at t18: 0.84 / 0.36 / 0.72 / 0.78, at t20: 0.71 / 0.53 / 0.58 / 0.70. The timing barely depends on start distance (the arm reaches the recentred pose in a fixed ~18 steps from any start); the window is short (~t18-21). Caveat: measured on the grace-30 policy, which shaped its path around a release at t30.
+  CORRECTION (86): the quartile table above binned by xy at the first logged step (after one action), not the reset pose. The reset offsets (t0 dict) are bimodal: n 66 at ~0 mm (< 1 mm) and n 190 at 16-20 mm. Redone on the reset pose (84 model_299): ~0 mm: first good step p50 18 (65/66 reach it), good share t16/18/20/22 0.02/0.85/0.71/0.33; ~20 mm: p50 18 (176/190), 0.07/0.62/0.61/0.37. Same conclusion: timing does not depend on start distance.
+Results (86): deterministic eval (band 0.3) inserted model_150 32.0 / 34.0%, model_299 32.4 / 41.4% (seeds 42 / 7); drops 6-9% (150), 20-23% (299). Section 84: 28-30 / 41-44%, drops 5.5-9%.
+  Training Latch/* per 50 it: none 0, in_band 10-19%, away 74-86%, seated 17/10/8/7/9/12% (84: 21/12/24/13/20/30%).
+  Deterministic, band off: latch step p10/50/90 18/18/19 (again the first allowed step). model_150 seated 4/256 (latch xy 7 mm, tilt 30-53 deg). model_299 seated 66/256 (84: 55): reset ~0 mm 14/66 (21%), reset ~20 mm 52/190 (27%). Good (xy < 4 mm, z <= 0.340, tilt < 10) at the latch 47/256 (latch xy p50 3.9-4.4 mm, tilt 11-14 deg). First good step p50 17 / 16 (~0 / ~20 mm groups, reached by 36/66 and 112/190), but the good share at any step is <= 0.34 (84: up to 0.85 at t18).
+  Stochastic release check model_299: 256/256 latched, 45 seated (84: 88). in_band n 44 seated 8 (trigger tilt 40 deg); away n 205 seated 23.
+  Reading: grace 18 gives about the same deterministic seat rate as 30 (normal starts 26% vs 21%), far from 70-80%. The timing is the same for near and far starts (both groups first good at ~16-18), so a distance-scaled grace would not help. The policy releases at the first allowed step whatever its pose and, with less time, is less aligned at that step (good share 0.15-0.22 at t18 vs 0.85 in 84). The release is still not conditioned on the pose: deterministic releases happen at a fixed time (84, 86), or never when gated by pose (85).
+== 87. 11-24: automatic release (user's choice over a "hold aligned" reward). Grace 18 kept; after it the gripper opens by itself on the first step with the gear within 4 mm of the axis, root z in the band 0.326-0.340 and tilt < 10 deg (LatchedReleaseJointPositionActionCfg.auto_release True, auto_max_tilt_deg 10; the policy's gripper output is ignored, held at 0.8 until then). Episode timeout unchanged (12 s). Else as 86. Scratch 300 it, run 2026-11-24_13-54-36_place_lowauto_scratch300 ==
+  Sim check (scratchpad auto_check.py, 128 envs, start pose held, gripper action -1 every step): finger target 0.8 for all envs to t17; band starts (40) latch at the 19th step, seated 0.93 at t25 / 0.90 at t59; other starts (gear at z 0.5) never latch. Latch/where: band starts all in_band.
+Results (87): deterministic eval (band 0.3) inserted model_150 19.1 / 12.1%, model_299 74.6 / 73.8% (seeds 7 / 42), drops 2.0-2.3%. Gear released (auto) in most episodes, t50: z 0.300, xy 2 mm.
+  Training Latch/* per 50 it: none 70 -> 53 -> 64%, in_band 30 -> 47 -> 36%, seated 22/23/28/32/29/34%.
+  Deterministic, band off (tilt_diag), model_299: seated 218/256 (85%); released 246/256 (step p10/50/90 18/18/24); seated after the release 213, seated while still held 5 (gear pushed fully on, never released). Reset ~0 mm: 51/66 (77%); reset ~20 mm: 167/190 (88%). model_150: 23/256 (released 37; never-released hover xy 7.8 mm, tilt 44 deg).
+  Stochastic release check model_299: released 87/256, seated 68 (41 after the release, 27 pushed on while held); never released 169 (xy 37 mm, tilt 79 deg at t100). Action noise (checkpoint std) still breaks the alignment most of the time: the deterministic policy is much better than the sampled one.
+  Reading: first result with the release at the aligned pose from all starts. From the actor mean the policy aligns within the grace period and the gripper opens at t18 in most episodes. The 74% (inserted, sustained streak, band on) vs 85% (seated any step, band off) gap is to be checked. Still rising (it150 -> it299).
+  Recount (87, model_299, deterministic, place_rollout3 "inserted" = sustained-streak criterion): normal starts only (band frac 0): 81.2 / 90.6% (seeds 7 / 42), drops 3.1 / 1.2%, held steps/ep ~18 (released at the grace end). Band starts only (band frac 1): 19.1 / 15.2%, drops 11.3 / 14.1%, held ~155-171 steps/ep, xy < 4 mm reached by only 67%. So the 74% mixed number is 0.7 x ~86% + 0.3 x ~17%: the band starts (a training aid, already aligned at reset) are what pull it down, not the metric. From a band start the policy moves the gear off the aligned pose during the grace and often does not come back.
+== 88. 11-24: resume 87 from model_299 for 300 it (to 599), unchanged. Run 2026-11-24_17-23-03_place_lowauto_resume300 ==
+Results (88): last checkpoint model_598 (the pipe asked for 599: empty). Training curves flat across the resume: Latch/seated per 50 it 0.33/0.25/0.32/0.32/0.29/0.33 (run 87: 0.22 -> 0.34), mean action std 0.95-0.99 (not shrinking), drops ~11%.
+  Deterministic, normal starts only (band frac 0), inserted, seed 42, by checkpoint: 325 98.4% | 350 82.0 | 375 78.1 | 400 79.3 | 425 27.0 | 450 32.0 (s7 27.7) | 475 20.7 | 500 55.1 | 525 91.0 | 550 68.8 | 575 89.1 | 598 66.4. Band only, model_450: 28.5 / 28.9%.
+  Reading: the deterministic rate swings 21-98% between checkpoints 25 it apart while the stochastic training rate is flat ~30%. The policy is not converging: the actor mean moves around a region where small changes flip a fixed-timing alignment into or out of the 4 mm / 10 deg window. model_299 (81-91%) was one of the good checkpoints, not a stable level.
+  Seed check (normal starts only, inserted, seeds 42 / 7 / 123): model_325 98.4 / 97.7 / 98.0% (drops 0.4 / 0 / 0%); model_525 91.0 / 93.8 / 84.0%; model_575 89.1 / 94.1 / 89.8%. Best: logs/rsl_rl/shelf_retrieval_ur5/2026-11-24_17-23-03_place_lowauto_resume300/model_325.pt (~98% on normal starts, consistent across seeds). PPO: entropy_coef 0.005; action std stayed ~0.96.
+== 89. 11-24: locked checkpoint + full-pipeline integration check (no env/config change; scratchpad integ_check.py) ==
+  Locked: model_325 of section 88 copied to ~/locked_checkpoints/place_lowstart_medium_model_325/ (read-only, sha256 908cde60..., with params/, code snapshot, working_tree.diff, README). Outside the repo.
+  Scene mismatch: model_3924 (2026-11-08_20-45-43_place_main12) was trained on the original scene (shelf-2 floor 0.20, peg y ~0.66-0.70, short axle, command (0, 0.70, 0.245)); the current Place-V0 is the raised scene (floor 0.30, peg (0, 0.62), chamfered tall axle, command (0, 0.62, 0.365)), the only one model_325 works in. Test run on the current scene.
+  Baseline model_3924 alone on the raised Place-V0 (place_rollout3, seed 42, 256): held 98.8%, reached xy < 3 cm 33.6% (its original number 33.1%), drops 41.4%, hover z ~0.7.
+  integ_check.py: Place-V0, model_3924 until the held gear is within 3 cm (xy) of the peg, then model_325 (obs: joint_pos re-referenced to the low-start default pose, own last action, + peg_offset; arm: low-start target offset + 0.1 * raw re-expressed in Place's arm action; gripper: low-start auto release in the script, grace 18 after the switch). 256 envs, seed 42:
+    direct switch: handed off 82 (32%), at handoff gear z 0.69-0.75, xy 25-30 mm, tilt p50 69 deg; seated 0.
+    + 60-step joint-space bridge to the low-start default pose before the switch: gear z 0.49 after the bridge, xy p50 15 mm; seated 20/256 (7.8% of all, 23.5% of handed off), drops 41.8% (all but 1 before the handoff). 20 s episodes: same (7.8%).
+    Gear axis vs gripper approach axis at handoff (0 = the low-start grasp): p10/50/90 7.5 / 43 / 87 deg. Seated by that angle (bridge): 0-15 deg 14/17, 15-30 6/15, 30-60 0/27, 60-90 0/26.
+  Reading: model_325 does not work when switched in directly (handoff pose z ~0.71, tilt ~70 deg is far from its 0.46-0.55 / 0-20 deg starts). With a joint-space bridge to its start pose it seats 82% of gears grasped the way the low-start assumes (gear axis within 15 deg of the gripper axis), but model_3924's floor grasps leave the gear 30-90 deg off in 63% of handoffs, and only 33% of episodes reach the peg at all (41% drops). End-to-end 7.8%. Limits: carry delivery and in-hand orientation, not the insertion policy.
+== 90. 11-24: large-gear low-start env setup (no training): Isaac-ShelfRetrieval-Place-LowStart-Large-V0 = UR5ShelfRetrievalPlaceLowStartLargeEnvCfg(UR5ShelfRetrievalPlaceLowStartEnvCfg) ==
+  Asset check (scratchpad measure_gears.py): the centred large gear has the same bore (r 5.00 mm) and the same height (z 0.005-0.030 above the root) as the medium; outer r 31 vs 21 mm. Factory large and medium axles are both r 4.75 mm. So the existing chamfered peg (factory_gear_base_medium_chamfer.usd, r 3.25 mm, tip 1.5 mm, top 0.045) fits the large gear; on the 150 x 75 mm plate the 31 mm gear clears the edges (54.75 / 37.5 mm). Seat 0.300, axle top 0.345, P_pre 0.365, band 0.326-0.340 unchanged. No new peg asset.
+  Config: large centred gear asset, mass 0.026, grasp_finger_lo 0.25 (as GearBase large), reset finger_pos 0.266 (env SHELF_PLACE_LARGE_FINGER), start poses assets/place_lowstart_large_poses.json, band poses assets/place_lowstart_large_band_poses.json (band_frac 0.3 as medium), arm offset = large band median (PLACE_LARGE_ARM_OFFSET, within 0.002 rad of the medium one). Rewards, latch (grace 18, auto release, tilt 10), recentring, scale 0.1, observations as the medium low-start. Medium envs unchanged.
+  Settle test (large_settle.py): medium start poses with the large gear and fingers 0.266 at reset: held 128/128, fingers settle 0.2645, gear stays 13.0 mm along the approach axis (same as medium), centred < 0.01 mm, axis within 0.06 deg; finger 0.20 at reset also closes to 0.2645 but the gear slips 1.7 mm. Start poses = the 21 settled poses.
+  Scripted insertion (scripted_insert8.py, now with TASK / NO_AUTO / BAND0 / POSES env vars and the recentred arm offset): release at z 0.333 -> 63/63 seated; with the env's auto release 62/63 (one gear flipped). 380 band poses recorded (z 0.332-0.338, xy < 1 mm, tilt < 0.6 deg).
+  Sim check (auto_check.py, zero action): band starts 40/128 open at the 19th step, seated 40/40 by t25; normal starts held, never released.
+  Zero-shot model_325 (medium policy) on the large env, normal starts, det: inserted 30.1 / 33.2% (seeds 42 / 7), drops ~4% (medium: ~98%). Needs its own training (finger joint obs 0.26 vs 0.45, mass 26 vs 12 g, gear size).
+== 91. 11-24: stabilization, attempt 1: init_noise_std 1.0 -> 0.3 (single change; entropy 0.005 kept), else as 87, scratch 300 it, run 2026-11-24_19-56-03_place_lowauto_std03 ==
+  Why: in 87/88 the arm std stayed 0.89-1.07 (x scale 0.1 = ~0.09 rad per joint per step) and barely moved from init over 600 it; det inserted swung 21-98% between checkpoints 25 it apart.
+  Training Latch/seated per 50 it: 0.63 0.61 0.78 0.80 0.82 0.87 (87: 0.22-0.34); in_band -> 0.99. Mean action std 0.30 -> 0.35 (rising slowly; final per-joint 0.27/0.30/0.36/0.41/0.38/0.44, gripper 0.34).
+  Det, normal starts only, inserted: model_150 85.5 | 175 89.8 | 200 98.4 | 225 90.2 / 93.0 | 250 93.0 / 92.6 | 275 98.8 / 98.4 | 299 97.3 / 99.6 (seeds 42 / 7), drops 0-0.4%. Range over it200-299: 90.2-99.6% (87/88: 21-98%).
+  Next (both running): A = resume from model_299 to 599 unchanged (does it hold past it400-500, where 88 collapsed); B = fresh 300 it, init 0.3 + entropy 0.005 -> 0.001 (does the std stop rising).
+
+--- 91b. Stabilization attempts A/B (det, normal starts, inserted) ---
+A = std03 resumed 299->598 (init_std 0.3, ent 0.005), run 2026-11-24_20-49-04_place_lowauto_std03_res
+  s42: 350 98.8 | 400 100.0 | 425 65.6 | 450 96.9 | 475 98.0 | 500 91.8 | 525 97.7 | 550 26.6 | 575 27.7 | 598 44.1
+  s7 : 450 99.2 | 500 94.9 | 550 21.9 | 598 50.0 ; drops <=0.8%
+  action std 0.36 -> 0.41 (keeps rising; wrist up to 0.53). Collapses after 525 => entropy 0.005 not stable long-term.
+B = fresh 300 it, init_std 0.3, entropy 0.001, run 2026-11-24_20-49-04_place_lowauto_std03_ent001
+  s42: 150 95.7 | 175 88.7 | 200 80.5 | 225 81.2 | 250 87.5 | 275 96.1 | 299 94.5
+  s7 : 225 81.6 | 250 87.1 | 275 96.1 | 299 94.9 ; drops <=2.3%
+  action std 0.30 -> 0.21 (falling), train seated/50it 0.67 -> 0.92 (still rising).
+Next (22:02): C = resume B 299->598 unchanged (run *_place_lowauto_ent001_res) to test the 400-600 range where A broke.
+C = B resumed 299->598 unchanged, run 2026-11-24_22-02-26_place_lowauto_ent001_res
+  s42: 350 93.4 | 400 93.4 | 425 92.6 | 450 91.4 | 475 94.5 | 500 98.0 | 525 99.6 | 550 100.0 | 575 98.8 | 598 97.7
+  s7 : 450 93.4 | 500 98.4 | 550 100.0 | 598 98.8 ; s123: 525 98.0 | 550 100.0 | 598 99.6 ; drops <=0.8%
+  action std 0.20 -> 0.18 (flat), train seated/50it 0.84-0.94. STABLE: no collapse across 350-598.
+  => Stable recipe: init_noise_std 0.3 + entropy_coef 0.001. Best: model_550 (100/100/100), backed up to
+     ~/locked_checkpoints/place_lowstart_medium_ent001_model_550/ (read-only). model_325 backup kept untouched.
+--- 91c. Integration check with model_550 (carry model_3924, seed 42, same integ_check.py as sec 89) ---
+  direct:    handed off 80/256, seated 0 (325: 0)
+  bridge 60: handed off 85/256, seated 6 = 2.3% (325: 20 = 7.8%)
+  seated by in-hand angle (bridge60), 550 vs 325: 0-15deg 4/17 vs 14/17 | 15-30deg 2/14 vs 6/15 | >30deg 0/54 vs 0/53
+  => 550 is better in-distribution (100%) but less robust to off-distribution hand-off poses; std 0.18 policy is narrower.
+     For the full pipeline keep model_325 primary; 550 is the in-distribution best / stable-recipe reference.
+
+=== 92. Carry-policy tilt fix (11-25) ===
+Premise check on the sec 89 bridge60 data (model_3924 + model_325, 85 hand-offs): in-hand angle (gear axis vs gripper
+axis) and gear world tilt are uncorrelated (r = 0.00). Seated hand-offs are the world-tilted ones: in-hand 0-15 deg
+(14/17 seated) have gear world tilt p50 70 deg (flat gear in a tilted gripper). World tilt 0-30: 0/5 seated, 30-60: 1/27,
+60+: 19/53. A world-upright factor could therefore push the in-hand angle up. User chose: run both + control.
+Code: mdp/rewards.py _inhand() + optional inhand_zero_deg on place_descend_staged / place_peg_align / place_insert_depth
+(default None, Place-V0 unchanged). New task Isaac-ShelfRetrieval-Place-CarryTilt-V0 (UR5ShelfRetrievalPlaceCarryTiltEnvCfg),
+SHELF_CARRY_TILT=world|inhand sets vertical_zero_deg / inhand_zero_deg = 60 on descend, peg_align, insert_depth.
+Runs (all resume main12 model_3924 -> 4223, 256 envs, action_rate -0.005, env.yaml checked):
+  ctrl     2026-11-25_10-36-23_place_carry_ctrl      (Place-V0 unchanged: separates the scene/reward drift since main12)
+  world60  2026-11-25_10-36-23_place_carry_world60   (gear-upright factor, zero 60 deg)
+  inhand60 2026-11-25_10-36-23_place_carry_inhand60  (gear-in-grasp factor, zero 60 deg)
+Eval: integ_check.py bridge 60, seed 42, insertion model_325, ckpts 4124 and 4223 (scratchpad carry_eval.sh).
+Results (integ_check bridge 60, insertion model_325; in-hand buckets = gear axis vs gripper axis at hand-off, "seat" = seated):
+  run/ckpt         seed  handoff  seated        0-15 (seat)  15-30 (seat)  30+ (seat)  30+ share
+  model_3924 base   42    85      20  7.8%      17 (14)      15 (6)        53 (0)      62.4%
+  model_3924 base    7    82      19  7.4%      16 (14)      14 (4)        52 (1)      63.4%
+  ctrl 3950         42   107      13  5.1%       9 (5)       20 (8)        78 (0)      72.9%
+  ctrl 3950          7   109      15  5.9%      14 (8)       23 (6)        72 (1)      66.1%
+  ctrl 3975/4000    42   121/105  10/11         9/11         22/15         90/79       74/75%
+  ctrl 4025         42    14       1  0.4%
+  world60 3950      42    30       8  3.1%       6 (4)        9 (4)        15 (0)      50.0%
+  world60 3975+     42     0       0
+  inhand60 3950     42    88      26 10.2%      26 (19)      14 (6)        48 (1)      54.5%
+  inhand60 3950      7    86      20  7.8%      20 (13)      14 (5)        52 (2)      60.5%
+  inhand60 3975     42    41       7  2.7%       9 (5)       10 (2)        22 (0)      53.7%
+  inhand60 4000+    42     0       0
+  all runs at 4223: 0 hand-offs; gears held ~0.9 m from the peg (end xy p50 0.88-0.92 m), drop 6-14%.
+-> The known continuation collapse (sections 33-39) dominates: approach dies by 4025 (ctrl) / 4000 (inhand) / 3975 (world).
+   Both factors make it die sooner (they shrink the near-peg pay that pulls the gear in).
+   world60: fewer hand-offs, no gain. inhand60 at 3950: vs the same-iteration control, 30+ share 73/66 -> 55/61% and
+   seated 5.1/5.9 -> 10.2/7.8%; vs model_3924 itself only 7.8/7.4 -> 10.2/7.8% and 30+ count 53/52 -> 48/52: within seed
+   noise. No carry checkpoint clearly better than model_3924; the 30+ bucket did not shrink in absolute terms.
+   Step 3 (low-start pose variety) not started.
+
+=== 93. Why every model_3924 continuation stops carrying (11-25, analysis only) ===
+Not noise: action std flat at 0.85 in all three sec-92 runs (unlike the low-start collapse, sec 91).
+Control run per-25-it episode reward: lifting_object 0.36 -> 10.4, grasp_lift_progress 0.24 -> 3.7, grasp_hold 0.22 -> 2.3,
+descend 3.7 -> 0.0, drop 0.40 -> 0.10, mean reward 15 -> 204, gear ends ~0.9 m from the peg (in shelf 1).
+Cause: hold terms were inverted after main12. main12 (model_3924's training): grasp_hold everywhere (object_grasped),
+lifting_object / grasp_lift_progress paid OUT of shelf 1 (x_off 0.5) and off within 3 cm of the peg (gate_radius 0.03).
+Current Place-V0 (sections 44 / 50, made for low-start): all three paid ONLY inside shelf 1 (x_min 0.5) -> up to
+15 + 5 + 3 per step for holding the gear in shelf 1. Continuing model_3924 on it learns to stay home.
+(Sections 33-39 ran before those gates existed, so their hover-rise drift is a separate, older effect.)
+Code ready, not run: SHELF_CARRY_HOLD=orig on Place-CarryTilt-V0 restores the main12 hold terms; SHELF_CARRY_TILT=none
+turns the tilt factor off. Planned: holdorig (control) and holdorig + inhand60, 200 it from model_3924. Launch was blocked
+pending explicit user approval for new training.
+Approved 11-25 14:10, launched (both resume main12 model_3924 -> 4123, 256 envs, action_rate -0.005, env.yaml checked):
+  A 2026-11-25_14-10-39_place_carry_holdorig          SHELF_CARRY_HOLD=orig, tilt none (pure control: gates restored)
+  B 2026-11-25_14-10-40_place_carry_holdorig_inhand60 SHELF_CARRY_HOLD=orig + inhand_zero_deg 60
+Eval: integ_check bridge 60, model_325, ckpts 3950/4000/4050/4123 seed 42, 4050/4123 seed 7 (carry_eval3.sh).
+Results (integ_check bridge 60, insertion model_325; buckets = in-hand angle at hand-off, (n seated)):
+  run/ckpt           seed handoff seated       0-15      15-30     30+       30+ share
+  3924 base           42    85    20  7.8%    17 (14)   15 (6)    53 (0)    62.4%
+  3924 base            7    82    19  7.4%    16 (14)   14 (4)    52 (1)    63.4%
+  A 3950              42   107    23  9.0%    20 (15)   27 (7)    60 (1)    56.1%
+  A 4000              42    65     8  3.1%     8 (7)     9 (1)    48 (0)    73.8%
+  A 4050              42/7 129/134 9/9 3.5%  10/8      18/23     101/103   78/77%
+  A 4123              42   131    27 10.5%    27 (22)   24 (5)    80 (0)    61.1%
+  A 4123               7   127    26 10.2%    19 (14)   27 (10)   81 (2)    63.8%
+  B 3950              42   111    33 12.9%    30 (24)   16 (5)    65 (4)    58.6%
+  B 3950               7   108    25  9.8%    18 (16)   27 (8)    63 (1)    58.3%
+  B 4000              42    60    18  7.0%    14 (12)   17 (6)    29 (0)    48.3%
+  B 4050 / 4123      42/7    0     0
+A: gates restored -> no collapse; hand-offs 85 -> 127-134 at 4123, lifting ~5.5/ep flat (was 10.4 in sec 92 ctrl), descend
+   ~2.6 flat. Seated 7.4-7.8 -> 10.2-10.5% (both seeds), mostly from more hand-offs; 30+ share unchanged (61-64%), 30+ count
+   up 53 -> 80. Dip at 4000-4050 (3.1-3.5%, 30+ share 74-78%), recovered by 4123: not monotonic.
+B: best at 3950 (12.9 / 9.8%), then stops handing off: at 4123 the gear parks 10-13 cm from the peg at z 0.68 (end xy p50
+   128 mm), just outside the descend zone (r_out 8 cm) where lifting (off only within 3 cm) still pays; descend 0.8 -> 0.0.
+   The in-grasp factor cuts the near-peg pay below the lifting pay just outside it -> new hover trap.
+=> The in-grasp factor did not shrink the 30+ bucket (share 58-59% vs A 56% at 3950, base 62-63%). Best carry so far:
+   A model_4123 (2026-11-25_14-10-39_place_carry_holdorig).
+
+=== 94. Scripted gear-vertical bridge (11-25, no training) ===
+model_4123 backed up read-only: ~/locked_checkpoints/place_carry_holdorig_model_4123/ (params, README, cfg/rewards copies,
+git_head, working_tree.diff); new primary carry checkpoint. In-grasp reward approach dropped (user).
+Correction to the plan as sent: the 30+ bucket is the gear angle IN the grasp, so a vertical WRIST leaves the gear 30+ deg off
+vertical. Implemented instead: rotate the wrist until the GEAR axis is vertical (gripper tilted by the in-grasp angle).
+Script: scratchpad integ_reorient.py (copy of integ_check.py). Bridge 150 steps = 60-step joint bridge to LOW_Q0 (well
+conditioned) + 90 steps closed-loop full-orientation DLS IK (ur5_fk): gear axis -> +z at <= 1.5 deg/step, gear -> (peg, z 0.48)
+at <= 2 mm/step; grasp geometry (gear axis / centre in EE frame) measured at the start of the IK stage, assumed rigid.
+First version (IK from the hand-off pose directly): arm at hand-off is stretched (elbow ~0, sec 37), wrist lagged 20-30 deg,
+gear drifted 10 cm toward the robot -> replaced by the two-stage bridge.
+After the bridge: --after policy = model_325 with arm frame shifted by dq (offset and joint_pos_rel ref + dq);
+--after scripted = keep gear vertical, centre (xy < 2 mm) then descend to 0.333, open on the low-start auto-release rule.
+Results (carry model_4123, 256 envs, episode 12 s; buckets = in-grasp angle at hand-off, seated n):
+  pipeline                       seed handoff seated        0-15      15-30     30+
+  A 4123 + bridge60 + 325 (93)    42   131    27 10.5%     27 (22)   24 (5)    80 (0)
+  A 4123 + bridge60 + 325 (93)     7   127    26 10.2%     19 (14)   27 (10)   81 (2)
+  reorient bridge + 325 shifted   42   134    20  7.8%     27 (6)    25 (3)    82 (11)
+  reorient bridge + 325 shifted    7   126    21  8.2%     20 (5)    28 (11)   78 (5)
+  reorient bridge + scripted      42   132    56 21.9%     27 (20)   23 (16)   82 (20)
+  reorient bridge + scripted       7   124    58 22.7%     20 (18)   25 (22)   79 (18)
+Feasibility (bridge end, both seeds, per bucket): gear tilt p50 0.15-0.28 deg in every bucket (p90 < 1 deg except 0-15 s42 and
+30+, where ~10% are still turning: p90 13-24 deg); grasp retained in all bridge-completed envs (held 100%, in-grasp angle
+unchanged, drops among handed off 0-1 scripted / 10-13 with 325); joint-limit hits 0 / 0 / 5-8 (0-15 / 15-30 / 30+, of ~80);
+tracking error p50 9-12 deg, p90 20-22 deg (lag), max 70-132 deg in a few envs (likely contact or joint wrap, not checked).
+xy at bridge end p50 2-54 mm: 90 IK steps are often not enough to centre the 30+ cases (the scripted phase keeps centring).
+No collision check beyond drops / grasp loss / tracking error.
+=> Geometric correction works: 30+ bucket 0-2 -> 18-20 seated; total 10.2-10.5 -> 21.9-22.7%. model_325 cannot use it
+   (frame-shifted policy is off-distribution: 0-15 bucket falls 22 -> 6). Never released (scripted) 63-71: stuck ~15 mm off
+   centre at z ~0.39.
+
+=== 95. Option 1 (pipeline as repo script) + option 2 (stalled scripted insertions), 11-25 ===
+Option 1: scripts/pipeline/full_pipeline.py (+ scripts/pipeline/ur5_fk.py), copy of scratch integ_reorient.py with defaults
+carry = locked model_4123, --after scripted, --rot_rate 1.5, debug print removed. Reproduced: seed 42 21.9% (56/256),
+seed 7 22.7% (58/256), identical to section 94. Not committed.
+Option 2 (scratch integ_reorient_diag.py, seed 42, carry model_4123):
+  Stalled = handed off, never released, not dropped: 71 (s42) / 63 (s7); in-grasp angle p50 53-56 deg; hold at z ~0.39-0.40
+  ~15 mm off centre (scripted descent waits for xy < 2 mm). Commanded gear is at the peg, actual gear ~13 mm away (median last gap).
+  Filtered contact sensors (shelf parts / peg) report nothing, even gear-on-peg: not usable here. Unfiltered arm-link contact
+  (>10% of insertion steps): stalled 39/71 (upper_arm 25, forearm 23, wrist_2 6), seated 0/56. Torque at >=95% limit
+  >20% of steps: stalled 11, seated 0. -> stalls are mostly the upper arm / forearm pressing on something (partner unknown).
+  Lean direction (yaw about the vertical gear axis, keeps the gear vertical), fixed for all envs:
+    none (minimal rotation) 21.9% | +90 (wrist toward robot) 9.8% | -150 (median of seated) 14.5% | -90 7.8%
+  Reactive re-lean (+90 deg about the gear axis after 40 steps without 1 mm xy progress, up to 3 times):
+    s42 22.3% (vs 21.9), s7 24.6% (vs 22.7); drops among handed off 0/1 -> 7/8; triggered in 101-122 envs.
+  -> No fixed lean helps; reactive re-lean +0.4 / +1.9 pp with more drops: within noise, not adopted (repo script unchanged).
+  Open: which part the upper arm / forearm hits (needs working filtered contact or a geometry check of the link capsules).

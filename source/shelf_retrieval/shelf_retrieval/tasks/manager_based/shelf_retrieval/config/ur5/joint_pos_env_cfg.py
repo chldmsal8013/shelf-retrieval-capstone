@@ -195,6 +195,8 @@ class UR5ShelfRetrievalPregraspEnvCfg(UR5ShelfRetrievalEnvCfg):
 # ======================= reward v2 tasks =======================
 from isaaclab.managers import RewardTermCfg as RewTerm  # noqa: E402
 from isaaclab.managers import SceneEntityCfg  # noqa: E402
+from isaaclab.managers import EventTermCfg as EventTerm  # noqa: E402
+from isaaclab.managers import ObservationTermCfg as ObsTerm  # noqa: E402
 
 
 def _apply_reward_v2(cfg):
@@ -392,8 +394,19 @@ class UR5ShelfRetrievalPregraspGearBaseCenteredMediumOnlyLargeMatchEnvCfg(
 # opening toward the robot (-y). Same distance from the base as shelf 1 (centre 0.76 m), so the same reach applies:
 # a vertical approach at insertion height (TCP z 0.25-0.30) is safe up to ~0.76-0.79 m horizontal distance; a shelf
 # placed side by side at the same x would put its cavity ~1.2 m away (out of reach).
-PLACE_PEG_POS = (0.0, 0.70, 0.20)  # peg (= medium axle) axis on the shelf-2 floor top (z 0.20)
+# 11-10 (professor feedback: higher place shelf): shelf 2 raised 10 cm (floor top 0.20 -> 0.30) and the peg moved
+# closer (y 0.70 -> 0.62) so a vertical (top-down) insertion stays reachable: offline IK, peg y 0.62 floor 0.30:
+# seated / pre-insert / 15 cm above all collision-free with |sin q3|, |sin q5| >= 0.5 (at y 0.70 the point 15 cm
+# above the peg has no vertical IK) -- experiments/2026-11-04_place_reward_draft.txt section 32-33
+PLACE_SHELF2_DZ = float(os.environ.get("SHELF_PLACE_SHELF2_DZ", "0.10"))  # 11-16 (section 60): env override for the original-height check
+# 11-13 (sections 46-48): peg = medium-only base with the axle replaced by a thinner one (r 3.25 vs 4.75 mm, gear
+# hole r 5.0), a 5 mm conical lead-in to r 1.5 mm, and 2 cm taller (top 0.345 vs 0.325; scripts/make_gear_base_chamfer_
+# peg.py). The Factory fit (0.25 mm clearance) took a free gear only at 0 mm offset; on the original height the fingertips
+# hit the base plate before a held gear reached the axle. Scripted: release ~8 mm on the axle -> 61/63 seated
+PLACE_PEG_USD = os.path.join(_ASSETS, "factory_gear_base_medium_chamfer.usd")
+PLACE_PEG_POS = (0.0, float(os.environ.get("SHELF_PLACE_PEG_Y", "0.62")), 0.20 + PLACE_SHELF2_DZ)  # peg (= medium axle) axis on the shelf-2 floor top (z 0.30)
 _YAW90 = (0.7071068, 0.0, 0.0, 0.7071068)
+_YAWM90 = (0.7071068, 0.0, 0.0, -0.7071068)
 
 
 def _shelf2_box(name, size, pos):
@@ -413,13 +426,13 @@ def _shelf2_box(name, size, pos):
 # shelf-1 parts (size, pos) with (x, y) -> (-y, x) and sizes swapped in x/y; side walls cover tier 1 only (z 0.20-0.87)
 _SHELF2_PARTS = {}
 for _n, _size, _pos in [
-    ("floor", (0.83, 0.42, 0.08), (0.0, 0.76, 0.16)),        # top face z 0.20
-    ("ceiling", (0.83, 0.42, 0.02), (0.0, 0.76, 0.86)),      # z 0.85-0.87
+    ("floor", (0.83, 0.42, 0.08), (0.0, 0.76, 0.16)),        # top face z 0.20 (+ PLACE_SHELF2_DZ)
+    ("ceiling", (0.83, 0.42, 0.02), (0.0, 0.76, 0.86)),      # z 0.85-0.87 (+ PLACE_SHELF2_DZ)
     ("wall_xneg", (0.08, 0.42, 0.67), (-0.445, 0.76, 0.535)),  # inner face x -0.405
     ("wall_xpos", (0.08, 0.42, 0.67), (0.445, 0.76, 0.535)),   # inner face x +0.405
     ("back_wall", (0.83, 0.08, 0.65), (0.0, 0.99, 0.525)),     # inner face y 0.95
 ]:
-    _SHELF2_PARTS[_n] = _shelf2_box(_n, _size, _pos)
+    _SHELF2_PARTS[_n] = _shelf2_box(_n, _size, (_pos[0], _pos[1], _pos[2] + PLACE_SHELF2_DZ))
 
 
 @configclass
@@ -440,17 +453,18 @@ class UR5ShelfRetrievalPlaceEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg):
         self.scene.object.spawn.usd_path = os.path.abspath(MEDIUM_GEAR_CENTERED_USD)
         for n, part in _SHELF2_PARTS.items():
             setattr(self.scene, f"shelf2b_{n}", part)
-        # medium axle is +20.25 mm along the base x axis; base x -> world +y after the 90 deg turn
+        # medium axle is +20.25 mm along the base x axis; base turned -90 deg (base x -> world -y) so the 150 x 75 mm
+        # plate (y 0.565-0.715) stays on the shelf-2 floor (front edge y 0.55) with the axle at y 0.62
         self.scene.peg = AssetBaseCfg(
             prim_path="{ENV_REGEX_NS}/Peg",
             spawn=sim_utils.UsdFileCfg(
-                usd_path=os.path.abspath(MEDIUM_ONLY_GEAR_BASE_USD),
+                usd_path=os.path.abspath(PLACE_PEG_USD),
                 articulation_props=sim_utils.ArticulationRootPropertiesCfg(articulation_enabled=False),
                 rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True),
                 collision_props=sim_utils.CollisionPropertiesCfg(),
             ),
             init_state=AssetBaseCfg.InitialStateCfg(
-                pos=(PLACE_PEG_POS[0], PLACE_PEG_POS[1] - 0.02025, PLACE_PEG_POS[2]), rot=_YAW90
+                pos=(PLACE_PEG_POS[0], PLACE_PEG_POS[1] + 0.02025, PLACE_PEG_POS[2]), rot=_YAWM90
             ),
         )
         self.episode_length_s = 12.0
@@ -472,13 +486,20 @@ class UR5ShelfRetrievalPlaceEnvCfg(UR5ShelfRetrievalPregraspV2EnvCfg):
 
 
 PLACE_PEG_XY = PLACE_PEG_POS[:2]
-PLACE_Z_SEAT = 0.200  # gear root height seated on the peg (measured 0.2001)
-PLACE_PRE = (PLACE_PEG_POS[0], PLACE_PEG_POS[1], 0.245)  # gear bottom 2 cm above the axle top
-PLACE_GATE_RADIUS = 0.03  # lifting terms off within this xy distance of the peg
+PLACE_Z_SEAT = 0.200 + PLACE_SHELF2_DZ  # gear root height seated on the peg (measured 0.2001 at floor 0.20)
+PLACE_AXLE_TOP = PLACE_Z_SEAT + 0.045  # axle tip height (the gear bottom is 5 mm above the gear root)
+PLACE_PRE = (PLACE_PEG_POS[0], PLACE_PEG_POS[1], PLACE_Z_SEAT + 0.065)  # gear bottom 2.5 cm above the axle top (11-13: +2 cm with the taller axle)
+PLACE_GATE_RADIUS = 0.03  # lifting terms off within this xy distance of the peg (hard cut, before 11-10)
+# 11-10 soft handoff: lifting terms fade linearly from 1 at PLACE_HANDOFF[1] to 0 at PLACE_HANDOFF[0] (xy from the
+# peg) while descend_soft fades in over the same band; gated smoke (section 35) stalled 3-5 cm short of the hard cut
+PLACE_HANDOFF = (0.02, 0.08)
 PLACE_X_OUT = 0.50  # gear x below this = out of the shelf-1 cavity (opening at x 0.55)
 PLACE_PAN_RESET = -0.146  # shoulder_pan_joint at reset (pregrasp pose)
 PLACE_PAN_RANGE = math.radians(120.0)  # allowed pan target range around the reset pose
 PLACE_LIFT_MIN = math.radians(-95.0)  # shoulder_lift target lower bound (-90 = upper arm vertical; reset -51 deg)
+# 11-11: waypoint_exit / waypoint_turn fade linearly from 1 at gear y 0.45 to 0 at the shelf-2 opening (y 0.55), so
+# holding the gear in shelf 2 no longer earns ~20 per step whatever its distance to the peg (notes section 42)
+PLACE_WP_FADE_Y = (0.45, 0.55)
 PLACE_EXIT_WP = (0.50, 0.0, 0.40)  # shelf-1 opening (on the x_switch plane), centred in y: carry_coarse pull point
 # while the gear is in shelf 1 (was (0.40, 0, 0.40) for the route version, smoke 8 / carry-only 11-07)
 
@@ -490,19 +511,29 @@ def _apply_place_reward(cfg):
     cfg.rewards.object_goal_tracking = None
     cfg.rewards.object_goal_tracking_fine_grained = None
     # reaching_object (w 1) and grasp_hold (w 3) as reward v2.1.
+    # 11-12 (section 44): grasp_hold only inside shelf 1 (gear x >= PLACE_X_OUT); out of it, holding paid 3 per step
+    # anywhere and trained policies parked the gear ~0.44 m from P_pre (sections 41-43)
+    cfg.rewards.grasp_hold = RewTerm(
+        func=mdp.object_grasped_in_shelf1, weight=3.0, params={"x_min": PLACE_X_OUT, "finger_cfg": finger}
+    )
     # lifting terms: off near the peg (lowering onto it) and inside shelf 1 (x >= PLACE_X_OUT): main run 11-05 held the
     # gear up in shelf 1 for lifting_object instead of leaving
+    # 11-13 (section 46): lifting_object hard 0 within PLACE_HANDOFF[1] (8 cm, xy) of the peg; before, it faded
+    # 0 -> 1 over 2 -> 8 cm, and the low-start smoke (section 45) drifted up and away while still being paid lifting
+    # 11-13 (section 50): both lifting terms now gated like grasp_hold: paid only inside shelf 1 (gear x >= PLACE_X_OUT),
+    # 0 everywhere out of it; replaces the 8 cm peg cut and the x_off (0 inside shelf 1) cut. Section 49: fresh
+    # low-start policies parked the gear 11-41 cm from the peg (outside the 8 cm cut) and collected lifting there
     cfg.rewards.lifting_object = RewTerm(
         func=mdp.place_lifted_and_grasped,
         weight=15.0,
-        params={"minimal_height": 0.245, "finger_cfg": finger, "gate_radius": PLACE_GATE_RADIUS, "x_off": PLACE_X_OUT,
+        params={"minimal_height": 0.245, "finger_cfg": finger, "gate_radius": None, "x_min": PLACE_X_OUT,
                 "max_azimuth": math.radians(120.0), **peg},
     )  # max_azimuth: smoke 5 (11-07) still dropped gears behind the robot, where lifting kept paying
     cfg.rewards.grasp_lift_progress = RewTerm(
         func=mdp.place_grasp_lift_progress,
         weight=5.0,
-        params={"rest_height": 0.195, "max_rise": 0.05, "finger_cfg": finger, "gate_radius": PLACE_GATE_RADIUS,
-                "x_off": PLACE_X_OUT, **peg},
+        params={"rest_height": 0.195, "max_rise": 0.05, "finger_cfg": finger, "gate_radius": None,
+                "x_min": PLACE_X_OUT, **peg},
     )  # no azimuth cut here: with it (smoke 6, 11-07) the gear stopped leaving shelf 1
     cfg.rewards.carry_coarse = RewTerm(
         func=mdp.place_carry_staged,
@@ -510,8 +541,11 @@ def _apply_place_reward(cfg):
         # inside shelf 1, pull toward the opening instead of diagonally at the peg: smoke 5/7 (11-07) gears struck
         # the front corner of the shelf-1 +y wall. Route version (smoke 8 / carry-only) cut corner strikes but also
         # exits; now a narrow curve (inner_std 0.3) toward the opening, matched to the outer value there
+        # outer_offset -0.5 (11-11, section 41): trained policies held the gear longer but farther from P_pre
+        # (carry per episode up, per step down, section 40); holding outside shelf 1 now costs 8 per step unless the
+        # gear is close (net 0 at value 0.5, |gear - P_pre| ~0.44 m). Not inside shelf 1 (value there <= 0.24).
         params={"target": PLACE_PRE, "waypoint": PLACE_EXIT_WP, "x_switch": PLACE_X_OUT, "std": 0.8,
-                "inner_std": 0.3, "finger_cfg": finger},
+                "inner_std": 0.3, "finger_cfg": finger, "outer_offset": -0.5},
     # (ramp + azimuth cut on this term tried in smoke 10, 11-07: no gain, reverted)
     )  # std 0.3 -> 0.8: 0.3 gave ~0 signal at the 0.8-1.0 m start distance (smoke test 11-05)
     cfg.rewards.carry_fine = RewTerm(
@@ -520,42 +554,55 @@ def _apply_place_reward(cfg):
     cfg.rewards.peg_align = RewTerm(
         func=mdp.place_peg_align,
         weight=5.0,
-        params={"std": 0.005, "max_xy": 0.03, "max_z": 0.27, "finger_cfg": finger, **peg},
+        params={"std": 0.005, "max_xy": 0.03, "max_z": PLACE_PRE[2] + 0.025, "finger_cfg": finger, **peg},
     )
     cfg.rewards.insert_depth = RewTerm(
         func=mdp.place_insert_depth,
         weight=10.0,
         params={"max_xy": 0.004, "z_top": PLACE_PRE[2], "z_seat": PLACE_Z_SEAT, "finger_cfg": finger, **peg},
     )
+    # 11-13 (section 48): release on the axle. A held gear cannot be pushed down to the seat (fingertips reach the base
+    # plate at gear root z ~0.324); scripted release with the gear ~8 mm on the axle (root z 0.333) seated 61/63. Pays the
+    # commanded finger opening while the gear root is 5-14 mm onto the axle (z 0.326-0.340) within 4 mm of its axis.
+    # Weight below insert_depth / inserted.
+    cfg.rewards.release_on_axle = RewTerm(
+        func=mdp.place_release_open,
+        weight=5.0,
+        params={"max_xy": 0.004, "z_min": PLACE_Z_SEAT + 0.026, "z_max": PLACE_AXLE_TOP - 0.005, **peg},
+    )
     cfg.rewards.inserted = RewTerm(
-        func=mdp.place_inserted, weight=30.0, params={"max_xy": 0.002, "max_z": 0.210, "max_tilt_deg": 10.0, **peg}
+        func=mdp.place_inserted, weight=30.0, params={"max_xy": 0.002, "max_z": PLACE_Z_SEAT + 0.010, "max_tilt_deg": 10.0, **peg}
     )
     # waypoints for the route out of shelf 1 and around to shelf 2 (smoke test 11-05: held gears got stuck pushed
     # against the shelf-1 +y side wall); azimuth target = direction of the peg (pi/2); weight 5 -> 10 with the shelf-1
     # lifting gate
+    # 11-12 (section 43): both waypoints paid as progress, value(now) - value(last step) (mdp.place_progress), not the
+    # value itself: per step the value paid ~20 for just holding past the turn (sections 41-42); the y fade
+    # (PLACE_WP_FADE_Y) is off with progress pay, since fading would make entering shelf 2 cost
     cfg.rewards.waypoint_exit = RewTerm(
-        func=mdp.place_waypoint_exit,
+        func=mdp.place_progress,
         weight=10.0,
         # pays only with the gear lifted: main run 11-05 dropped most gears in shelf 1 after pushing them out low
         # and not behind the robot (|azimuth| > 120 deg): smoke 11-05 exitz dropped 49% there after overshooting the peg
-        params={
+        params={"value_fn": "place_waypoint_exit", "value_params": {
             "x_in": 0.80,
             "x_out": PLACE_X_OUT,
             "finger_cfg": finger,
             "min_height": 0.245,
             "max_azimuth": math.radians(120.0),
-        },
+        }},
     )  # (centre gate on this term, exit band x 0.40-0.55 |y| < 0.30, tried in smoke 14 11-08: no centre exits, removed)
     # no drop penalty: tried -20 per drop (smoke 8 / ablation 11-07); it shrank exits and added little on top of the
     # carry change
     # (centre_in_shelf, weight 3, tried in smoke 11 11-08: no effect on the gear's y in shelf 1, removed)
     # (wall_proximity cost, -5 near the opening, tried in smoke 13 11-08: exit path unchanged, removed)
     cfg.rewards.waypoint_turn = RewTerm(
-        func=mdp.place_waypoint_turn,
+        func=mdp.place_progress,
         weight=10.0,
         # x_out 0.45 (not PLACE_X_OUT): turn only once the gear is fully out of shelf 1; smoke 5 (11-07) turning
         # drops came from the gear striking the front corner of the shelf-1 +y wall (x ~0.55)
-        params={"x_out": 0.45, "target_azimuth": math.pi / 2, "finger_cfg": finger},
+        params={"value_fn": "place_waypoint_turn", "value_params": {
+            "x_out": 0.45, "target_azimuth": math.pi / 2, "finger_cfg": finger}},
     )
     # gripper below the shelf-floor top (z 0.20): main run 11-08 blow-ups came from the gripper driven under the
     # shelf-2 floor / to the ground in front of it (EE z 0.00-0.08) after a gear released on the shelf-2 floor;
@@ -563,3 +610,251 @@ def _apply_place_reward(cfg):
     cfg.rewards.ee_below_floor = RewTerm(
         func=mdp.place_ee_below_floor, weight=-30.0, params={"z_min": 0.20, "ramp": 0.05}
     )
+    # (ee_ceiling_edge / ee_floor_edge, -30 within 6 cm of the shelf-2 front edges, tried in the edge smoke 11-09:
+    # ceiling blow-ups remained (gear pushed up under the slab, 1-3 cm behind the edge), removed)
+    # straight-down pull over the peg: model_3924 holds the gear within 3 cm (xy) of the peg but at z 0.60-0.65,
+    # ~0.4 m above PLACE_PRE, where carry_fine (std 0.05) is flat and carry_coarse (std 0.8) is weak
+    # vertical pre-insert pose: model_3924 hovered over the peg with the gripper ~60 deg from vertical (top-down IK
+    # is not reachable at that height), so insertion needed a large reorientation; pay for a top-down gripper while
+    # the held gear is within 10 cm (xy) of the peg (60 deg -> 0.33, vertical -> 1)
+    # (upright_near_peg, w 10, sections 33-36: removed 11-10 with the staged descent; it paid for a vertical gripper
+    # at any height, but at the hover height (EE z ~0.83) a vertical gripper has no IK at all (section 37))
+    # (descend with a hard 30 deg tilt gate, gated smoke 11-10 section 35: gate never opened, removed)
+    # (soft descent, place_descend_soft w 30, section 36: tilt still 83 deg; vertical is not reachable at the hover)
+    # staged descent (11-10): stage 1 pays lowering only (no tilt factor), stage 2 (gear z <= 0.46, EE ~0.47: the
+    # highest stable vertical IK at the peg, section 37) adds a vertical-gripper term. base 20 = lifting 15 +
+    # progress 5 (faded over the same 8 -> 2 cm band); lowering 0.95 -> 0.345 adds up to 15 (hover 0.82: 3.2,
+    # z 0.46: 12.1), vertical below 0.46 up to 10 (upright = 1 - tanh(tilt / 60 deg): 80 deg 0.13, 0 deg 1).
+    cfg.rewards.descend = RewTerm(
+        func=mdp.place_descend_staged,
+        weight=1.0,
+        params={
+            "r_in": PLACE_HANDOFF[0], "r_out": PLACE_HANDOFF[1], "z_high": 0.95, "z_mid": 0.46, "z_low": PLACE_PRE[2],
+            "tilt_std": math.radians(60.0), "base": 20.0, "w_low": 15.0, "w_up": 10.0, "finger_cfg": finger, **peg,
+        },
+    )
+
+
+PLACE_LOWSTART_POSES = os.environ.get("SHELF_PLACE_LOWSTART_POSES", os.path.join(_ASSETS, "place_lowstart_poses.json"))
+PLACE_LOWSTART_BAND_POSES = os.path.join(_ASSETS, "place_lowstart_band_poses.json")  # section 72
+
+
+@configclass
+class UR5ShelfRetrievalPlaceLowStartEnvCfg(UR5ShelfRetrievalPlaceEnvCfg):
+    """Diagnostic (11-12, notes section 45): episodes start with the gear already in the hand above the peg, low
+    (gear z 0.46-0.55, xy within 2 cm of the peg), gear flat and centred between the fingers, gripper tilted by the
+    smallest stable angle (0 deg at z 0.46). Poses: offline IK (scratchpad ik_lowstart.py). Rewards as Place."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.events.reset_held_low = EventTerm(
+            func=mdp.reset_held_at_pose, mode="reset",
+            params={"poses_file": os.path.abspath(PLACE_LOWSTART_POSES), "finger_pos": 0.451},
+        )
+        # 11-13 (section 51): no holding reward anywhere in LowStart. Gated out near the peg the policy held the gear
+        # up 11-41 cm away (section 49); gated to shelf 1 only, it carried the gear back into shelf 1 (section 50)
+        self.rewards.lifting_object.weight = 0.0
+        self.rewards.grasp_lift_progress.weight = 0.0
+        # 11-13 (section 52): with no holding reward at all, 97-100% drops (section 51); a small hold paid anywhere
+        # (not shelf-1 gated, which would recreate the section-50 refuge), 1/6 of the Place grasp_hold
+        self.rewards.grasp_hold = RewTerm(
+            func=mdp.object_grasped, weight=0.5,
+            params={"finger_cfg": SceneEntityCfg("robot", joint_names=["finger_joint"])},
+        )
+        # 11-15 (section 53): section 52 still dropped ~100%: away from P_pre, carry_coarse (outer_offset -0.5) cost up
+        # to ~-5/step held vs +0.5 grasp_hold, and a drop cost nothing. Offset 0 (holding never a net loss) and a
+        # one-off drop penalty: weight -1000 x dt 0.02 = -20 per drop, ~30 steps of holding at the start pose
+        self.rewards.carry_coarse.params["outer_offset"] = 0.0
+        # 11-15 (section 54): arm_action is relative to the default joint pose, whose EE is in shelf 1 (0.75, 0, 0.30),
+        # so action 0 pulled every LowStart gear back into shelf 1 (section 53). Default pose = the central low-start
+        # pose (place_lowstart_poses.json #9, gear (0, 0.62, 0.50), tilt 10 deg): action 0 = stay above the peg.
+        # The other 20 start poses are within 0.03-0.07 rad of it. LowStart policies do not transfer to Place.
+        self.scene.robot.init_state.joint_pos.update({
+            "shoulder_pan_joint": 1.432, "shoulder_lift_joint": -0.651, "elbow_joint": -0.525,
+            "wrist_1_joint": -0.535, "wrist_2_joint": -1.676, "wrist_3_joint": 5.742,
+        })
+        if os.environ.get("SHELF_PLACE_LOWSTART_DEFAULT_Q"):  # section 60: default pose for another peg location
+            _q = [float(v) for v in os.environ["SHELF_PLACE_LOWSTART_DEFAULT_Q"].split(",")]
+            self.scene.robot.init_state.joint_pos.update(dict(zip(
+                ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"], _q)))
+        # 11-16 (section 56): descend base 20 was paid for any held gear within r_in, so model_298 hovered at z ~0.55
+        # tilted ~115 deg (section 55). Base now x low (0 at z 0.95 -> 1 at P_pre) x (1 - tanh(tilt / 60 deg)):
+        # hover z 0.55 / 115 deg pays ~0.6 instead of 20; P_pre height, vertical pays 20
+        self.rewards.descend.params["base_shaped"] = True
+        self.rewards.drop_penalty = RewTerm(
+            func=mdp.is_terminated_term, weight=-1000.0, params={"term_keys": "object_dropping"}
+        )
+        # 11-17 (section 63): holding on over the axle paid ~71/step vs 30/step seated after a release, so not
+        # releasing was optimal. Seated now pays 100 (> any hover), and the held-only terms pay x0.25 while the gear is
+        # held in the release band (within 4 mm of the axis, root z 5-14 mm onto the axle): ~18/step there.
+        self.rewards.inserted.weight = 100.0
+        _rel = self.rewards.release_on_axle.params
+        # 11-19 (section 70): + grace 15 steps. With the instant x0.25 the centred gear hovered 1.5 cm above the band
+        # (section 69: ~85/step there vs ~25 in the band); now the first 15 consecutive steps in the band pay in full.
+        # 11-21 (section 74): zone top 0.340 -> 0.36 and x0.25 -> x0. With the latch (sections 72-73) the centred gear
+        # hovered at z ~0.348, just above the band top, where held shaping still paid in full.
+        _zone = (*_rel["peg_xy"], _rel["max_xy"], _rel["z_min"], 0.36, 0.0, 15)
+        # 11-21 (section 75): the gear then hovered at z 0.367, just above the zone. Now one-way: once the gear has spent
+        # 15 steps in total (cumulative, not consecutive) within 4 mm of the axis at z <= 0.36, held shaping is 0 for the
+        # rest of the episode wherever the gear goes.
+        _zone = (*_rel["peg_xy"], _rel["max_xy"], 0.0, 0.36, 0.0, 15, True)
+        for _name in ("descend", "carry_coarse", "carry_fine", "peg_align", "insert_depth"):
+            getattr(self.rewards, _name).params["zone_scale"] = _zone
+        # 11-21 (section 76): the gear still hovered just outside each zone edge (z 0.348 / 0.366 / 0.367 / 0.370 in
+        # sections 72-75), since these terms pay a fixed amount every held step. Now progress form instead, gamma 0.99 =
+        # PPO gamma: gamma * phi_t - phi_(t-1), so holding still earns <= 0 anywhere and only the seat pays for finishing.
+        # Zone scale off (it would only add a one-step dip).
+        for _name in ("descend", "carry_coarse", "carry_fine", "peg_align", "insert_depth"):
+            getattr(self.rewards, _name).params["zone_scale"] = None
+            getattr(self.rewards, _name).params["progress"] = 0.99
+        # 11-22 (section 77): with the held gate every release (seated or not) sent phi to 0, so descending before release
+        # gained nothing net and releases came from the hover height (z 0.36-0.38). Now phi from the gear pose alone: a
+        # gear released onto / seated on the axle keeps its value, a dropped gear loses it.
+        for _name in ("descend", "carry_coarse", "carry_fine", "peg_align", "insert_depth"):
+            getattr(self.rewards, _name).params["held_gate"] = False
+        # 11-23 (section 80): the policy holds the gripper ~22.5 deg off vertical (section 79; the gear is rigid in it), and a
+        # tilted gear does not go onto the axle (the scripted insert turns vertical < 1 deg first). Gear-upright factor
+        # (1 - tilt / 30 deg)^2 on the progress terms that pay near the axle (22.5 deg -> 0.06, 2 deg -> 0.87).
+        for _name in ("descend", "peg_align", "insert_depth"):
+            getattr(self.rewards, _name).params["vertical_zero_deg"] = 30.0
+        # 11-23 (section 81): with gamma 0.99 the progress form charged 0.01 * phi per held step (~6 phi per episode), so the
+        # policy drove phi to 0 (tilt went to 29.6 deg, just under the 30 deg zero point). gamma 1: pure difference, holding
+        # any phi costs 0.
+        for _name in ("descend", "carry_coarse", "carry_fine", "peg_align", "insert_depth"):
+            getattr(self.rewards, _name).params["progress"] = 1.0
+        # 11-23 (section 82): the starting policy (model_398) already holds the gripper at 29.6 deg, where (1 - tilt/30)^2 and
+        # its slope are ~0, so there was no pull toward vertical. Zero point 60 deg: 29.6 deg -> 0.26 with a slope, 5 -> 0.84.
+        for _name in ("descend", "peg_align", "insert_depth"):
+            getattr(self.rewards, _name).params["vertical_zero_deg"] = 60.0
+        # 11-17 (section 66): the gear seats only within ~3 mm of the axis (section 65), but the policy sees the gear and
+        # the target only as two ~0.6 m positions. Extra observation: gear xy - axle xy, x100 (1 = 1 cm), clipped +-5.
+        self.observations.policy.peg_offset = ObsTerm(
+            func=mdp.object_peg_xy_offset, params={"peg_xy": tuple(_rel["peg_xy"])}
+        )
+        # 11-18 (section 69), from sections 67-68:
+        # - finer arm control: the policy never held the gear within 3 mm for more than 1 step; the low-start arm only
+        #   needs small moves around the default pose above the axle, so 0.5 -> 0.1 rad per unit action
+        self.actions.arm_action.scale = 0.1
+        # 11-23 (section 83): arm action recentred on an upright pre-insertion pose (median joint pose of the 189 band poses:
+        # gear z 0.335 on the axle axis, gripper vertical). From the default pose that pose needed raw ~4.4 / -5.8 / 2.8
+        # (shoulder lift / elbow / wrist 1), so the policy got low by tilting instead (section 82). Now raw 0 = upright over
+        # the axle. Policies trained before this do not transfer (different action meaning).
+        self.actions.arm_action.use_default_offset = False
+        self.actions.arm_action.offset = {
+            "shoulder_pan_joint": 1.3925, "shoulder_lift_joint": -0.2146, "elbow_joint": -1.103,
+            "wrist_1_joint": -0.2597, "wrist_2_joint": -1.567, "wrist_3_joint": 5.7387,
+        }
+        # - the raw gripper output sat at ~6 (clip at 1, std 0.86), so opening was never sampled: penalise raw beyond
+        #   +-1.2 (raw 6: ~-11.5/step, raw 2: ~-0.3/step)
+        self.rewards.gripper_raw = RewTerm(
+            func=mdp.action_raw_excess, weight=-0.5, params={"action_name": "gripper_action", "threshold": 1.2}
+        )
+        # - gears were low only when 6-18 mm off the axis: descend pays fully only within 4 mm (was 2 cm), fading to
+        #   0 at 2 cm (was 8 cm)
+        self.rewards.descend.params["r_in"] = 0.004
+        self.rewards.descend.params["r_out"] = 0.02
+        # 11-20 (section 72), from section 71 (a seat needs the finger target <= 0.4 for >= 3-4 steps; noise gives
+        # single steps): one-way release, the gripper stays open once its target goes below 0.4 (same scale / offset /
+        # clip as before); logs where the latch triggered (Latch/in_band, centred_above, away, none) and Latch/seated
+        g = self.actions.gripper_action
+        self.actions.gripper_action = mdp.LatchedReleaseJointPositionActionCfg(
+            asset_name=g.asset_name, joint_names=g.joint_names, scale=g.scale, use_default_offset=g.use_default_offset,
+            offset=g.offset, clip=g.clip, latch_below=0.4, open_target=0.0, peg_xy=tuple(_rel["peg_xy"]),
+            band_max_xy=_rel["max_xy"], band_z_min=_rel["z_min"], band_z_max=_rel["z_max"],
+            seat_z_max=self.rewards.inserted.params["max_z"],
+        )
+        # 11-23 (section 84): section 83's fresh run latched at step 0 (raw ~0 with std 1 crosses the threshold at
+        # once) and learned "drop immediately". Block the latch and keep the gripper closed for the first 30 steps.
+        self.actions.gripper_action.latch_grace_steps = 30
+        # 11-24 (section 85): with grace 30 the gear was centred (xy p50 2.7 mm) and in band at t18-20, then pushed
+        # down while held closed, jammed, tilted to 14 deg and slid to 7.5 mm by t30, where it was released. After the
+        # grace, allow the latch only within 4 mm of the axis.
+        # 11-24 (section 86): the xy gate brought the hover trap back (the det policy never released). Gate off, grace
+        # 30 -> 18 (in section 84 the gear was centred and in band at t18-20, before the jam / slide-off).
+        self.actions.gripper_action.latch_max_xy = None
+        self.actions.gripper_action.latch_grace_steps = 18
+        # 11-24 (section 87): automatic release (user's choice). Grace 18 kept; after it the gripper opens by itself on
+        # the first step with the gear within 4 mm of the axis, root z in the band 0.326-0.340 and tilt < 10 deg. The
+        # policy's gripper output is ignored. Episode timeout unchanged.
+        self.actions.gripper_action.auto_release = True
+        self.actions.gripper_action.auto_max_tilt_deg = 10.0
+        # ... and 30% of episodes start with the gear centred in the release band (root z 0.331-0.338, xy < 1 mm;
+        # poses recorded in sim from the scripted insertion, scratchpad scripted_insert8.py --record_z). Raised scene
+        # only: off when another low-start pose set is given by env var.
+        if not os.environ.get("SHELF_PLACE_LOWSTART_POSES"):
+            self.events.reset_held_low.params["band_poses_file"] = os.path.abspath(PLACE_LOWSTART_BAND_POSES)
+            self.events.reset_held_low.params["band_frac"] = float(os.environ.get("SHELF_PLACE_LOWSTART_BAND_FRAC", "0.3"))
+
+
+# ================= low-start Place with the LARGE gear (11-24, notes section 90): same recipe as the medium =================
+# The large gear has the same bore (r 5.0 mm) and thickness (gear bottom 5 mm, top 30 mm above the root) as the medium
+# one; only the outer radius differs (31 vs 21 mm). So the same chamfered peg (PLACE_PEG_USD) and the same seat / band /
+# P_pre heights apply; on the 150 x 75 mm plate the 31 mm gear clears the edges (54.75 / 37.5 mm from the axle).
+PLACE_LOWSTART_LARGE_POSES = os.path.join(_ASSETS, "place_lowstart_large_poses.json")
+PLACE_LOWSTART_LARGE_BAND_POSES = os.path.join(_ASSETS, "place_lowstart_large_band_poses.json")
+PLACE_LARGE_FINGER = 0.266  # finger joint closed on the large gear (GearBase large scripted grasps: 0.261-0.266)
+# Start poses: the 21 medium start poses with the large gear settled in the hand (fingers 0.2645, gear 13 mm along the
+# approach axis as for the medium gear; scratchpad large_settle.py, 128/128 held). Band poses: 380 poses from the scripted
+# insertion with the large gear (scripted_insert8.py, gear root z 0.332-0.338, xy < 1 mm, tilt < 0.6 deg; that run seated
+# 63/63, 62/63 with the auto release).
+# recentred arm action offset = median joint pose of the large-gear band poses (as section 83 for the medium gear;
+# within 0.002 rad of the medium one)
+PLACE_LARGE_ARM_OFFSET = {
+    "shoulder_pan_joint": 1.3919, "shoulder_lift_joint": -0.2154, "elbow_joint": -1.1039,
+    "wrist_1_joint": -0.2603, "wrist_2_joint": -1.5652, "wrist_3_joint": 5.7379,
+}
+
+
+@configclass
+class UR5ShelfRetrievalPlaceLowStartLargeEnvCfg(UR5ShelfRetrievalPlaceLowStartEnvCfg):
+    """Low-start Place (section 87 recipe: recentred arm action, latch with grace 18 and auto release) with the large
+    gear: centred large gear asset (origin on its axis), mass 26 g, grasp check finger lower bound 0.25, start / band
+    poses recorded in sim for the large gear (finger closed at PLACE_LARGE_FINGER). Peg, rewards and heights as the
+    medium low-start."""
+
+    grasp_finger_lo: float = 0.25
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.scene.object.spawn.usd_path = os.path.abspath(LARGE_GEAR_CENTERED_USD)
+        self.scene.object.spawn.mass_props.mass = 0.026
+        ev = self.events.reset_held_low.params
+        ev["finger_pos"] = float(os.environ.get("SHELF_PLACE_LARGE_FINGER", PLACE_LARGE_FINGER))
+        if not os.environ.get("SHELF_PLACE_LOWSTART_POSES") and os.path.exists(PLACE_LOWSTART_LARGE_POSES):
+            ev["poses_file"] = os.path.abspath(PLACE_LOWSTART_LARGE_POSES)
+        if "band_poses_file" in ev:
+            if os.path.exists(PLACE_LOWSTART_LARGE_BAND_POSES):
+                ev["band_poses_file"] = os.path.abspath(PLACE_LOWSTART_LARGE_BAND_POSES)
+            else:  # medium band poses do not hold a large gear: no band starts until the large ones exist
+                ev["band_frac"] = 0.0
+        if PLACE_LARGE_ARM_OFFSET is not None:
+            self.actions.arm_action.offset = dict(PLACE_LARGE_ARM_OFFSET)
+
+
+@configclass
+class UR5ShelfRetrievalPlaceCarryTiltEnvCfg(UR5ShelfRetrievalPlaceEnvCfg):
+    """Carry-policy tilt fix (11-25, notes section 92), continued from model_3924. Full Place (Place-V0) is unchanged;
+    this variant adds one factor to the near-peg terms (descend, peg_align, insert_depth), chosen by SHELF_CARRY_TILT:
+      world:  gear-upright factor (1 - tilt / 60 deg)^2, tilt = gear axis vs world z (low-start sections 80-82);
+      inhand: gear-in-grasp factor (1 - a / 60 deg)^2, a = gear axis vs gripper approach axis. In the full-pipeline check
+              (section 89/91c) hand-offs with a > 30 deg never seated, and a is uncorrelated with the world tilt."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        mode = os.environ.get("SHELF_CARRY_TILT", "world")
+        if mode != "none":
+            key = {"world": "vertical_zero_deg", "inhand": "inhand_zero_deg"}[mode]
+            for _name in ("descend", "peg_align", "insert_depth"):
+                getattr(self.rewards, _name).params[key] = 60.0
+        # 11-25 (section 93): SHELF_CARRY_HOLD=orig restores the hold terms model_3924 was trained with (main12, 11-08):
+        # grasp_hold everywhere, both lifting terms paid out of shelf 1 (x_off) and off within 3 cm of the peg. The
+        # later shelf-1-only gates (sections 44 / 50, made for low-start) pay ~23 per step for staying in shelf 1, and
+        # every continuation from model_3924 stopped carrying within ~100 it (section 92 control).
+        if os.environ.get("SHELF_CARRY_HOLD", "current") == "orig":
+            self.rewards.grasp_hold.func = mdp.object_grasped
+            self.rewards.grasp_hold.params.pop("x_min", None)
+            for _name in ("lifting_object", "grasp_lift_progress"):
+                prm = getattr(self.rewards, _name).params
+                prm.pop("x_min", None)
+                prm["gate_radius"] = 0.03
+                prm["x_off"] = PLACE_X_OUT
