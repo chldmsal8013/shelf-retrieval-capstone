@@ -1,0 +1,1 @@
+large: J_large 채택 안 함 (효과 없음) → 이 폴더의 large_allrl_vs_hybrid.mp4 는 기존 모델과 동일 (하이브리드 = E_large model_12500 에서 업데이트 1회뿐인 첫 체크포인트로 렌더링)

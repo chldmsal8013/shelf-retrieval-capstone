@@ -1,0 +1,71 @@
+{
+ "home -> pre-grasp gear (0.75, +0.00)": {
+  "idx": 3,
+  "contacts": {},
+  "gear_moved_mm": 0.0,
+  "max_track_err_rad": 0.2235,
+  "duration_s": 1.0,
+  "start": [
+   0.785,
+   -1.571,
+   1.571,
+   -1.571,
+   -1.571,
+   0.0
+  ],
+  "end": [
+   -0.146,
+   -0.895,
+   0.659,
+   -1.335,
+   -1.571,
+   0.0
+  ]
+ },
+ "pre-grasp(centre) -> pre-insert [pose]": {
+  "idx": 8,
+  "contacts": {},
+  "gear_moved_mm": 0.0,
+  "max_track_err_rad": 0.3123,
+  "duration_s": 1.5,
+  "start": [
+   -0.146,
+   -0.895,
+   0.659,
+   -1.335,
+   -1.571,
+   0.0
+  ],
+  "end": [
+   1.482,
+   -1.23,
+   0.918,
+   -1.268,
+   -1.566,
+   -0.452
+  ]
+ },
+ "home -> pre-insert [pose]": {
+  "idx": 1,
+  "contacts": {},
+  "gear_moved_mm": 0.0,
+  "max_track_err_rad": 0.1628,
+  "duration_s": 1.0,
+  "start": [
+   0.785,
+   -1.571,
+   1.571,
+   -1.571,
+   -1.571,
+   0.0
+  ],
+  "end": [
+   1.482,
+   -1.23,
+   0.918,
+   -1.268,
+   -1.566,
+   -0.452
+  ]
+ }
+}

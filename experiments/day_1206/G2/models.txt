@@ -1,0 +1,6 @@
+large allrl logs/rsl_rl/shelf_retrieval_ur5/2026-12-05_15-33-19_insert_tiltcomp_large/model_12000.pt experiments/day_1206/H/e2e/ft12000
+large hyb logs/rsl_rl/shelf_retrieval_ur5/2026-12-04_02-58-33_insert_e_E_large/model_12500.pt experiments/day_1206/E_large/e2e/ft12500 v1f
+medium allrl logs/rsl_rl/shelf_retrieval_ur5/2026-12-06_00-46-59_insert_tiltcomp_medium/model_12500.pt experiments/day_1206/I/medium/e2e/ft12500
+medium hyb logs/rsl_rl/shelf_retrieval_ur5/2026-12-04_07-41-39_insert_e_E_medium/model_15350.pt experiments/day_1206/E_medium/e2e/ft15350 v2
+small allrl logs/rsl_rl/shelf_retrieval_ur5/2026-12-03_00-04-25_insert_small/model_9000.pt experiments/hybrid_small/e2e/rlonly
+small hyb logs/rsl_rl/shelf_retrieval_ur5/2026-12-03_22-47-28_insert_e_E_small_b/model_14750.pt experiments/day_1206/E_small_b/e2e/ft14750 v2

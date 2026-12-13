@@ -1,0 +1,81 @@
+#!/bin/bash
+# 12-11 FI2 (hybrid only in this queue): fit the small hybrid insertion to the S-grasp round 2 carry ($Q7/carry_new_small.txt); same as
+# day_1208/stage_FI.sh hybrid (cuRobo end states seeds 9101-9112, fine-tune from the adopted FI_hybrid model_17500, LR 2e-5, 4 h). Adopted
+# only if the whole hybrid chain beats the current one (47.3 %); then carry_small_hybrid.txt points to the new carry.
+# Report experiments/2026-12-11_FI2_hybrid.md.
+source ~/shelf_retrieval/experiments/day_1211/lib11.sh
+M=$1; g=small; O=$Q7/FI2_$M; D=$O/record; mkdir -p $O/train $O/e2e $O/smoke $D; rm -f $O/status.txt
+CK=$(cat $Q7/carry_new_small.txt); read T C <<< "$(carry_of small)"
+if [ $M = rlonly ]; then
+  RB=$(cat $Q7/R_small/best.txt 2>/dev/null); RO=$(cat $Q7/R_small/run.txt)/model_$RB.pt; [ -f "$RO" ] || RO=$(ro_of small)
+  P0=$(cur_allrl small); INS0=$(cur_allrl_ins small); A0=$(mean5 $P0); TI=Isaac-ShelfRetrieval-Place-InsertFromBridge-Small-V0
+  # the current chain (adopted carry + adopted Reorient [new one if R_small was adopted] + current insertion) is what we compare against
+  [ -f $Q7/reorient_small.txt ] && RO=$(cat $Q7/reorient_small.txt)
+else
+  read P0 PL INS0 A0 < $Q7/adopted_small.txt; RO=-; TI=Isaac-ShelfRetrieval-Place-InsertFromHybrid-Small-V0; fi
+LR_=$(basename $(dirname $INS0)); K0=$(basename $INS0 .pt | sed 's/model_//'); RN=insert_fi2_${M}_small
+echo "$M $CK $RO $INS0 $P0 $A0" > $O/start.txt
+log "FI2_$M start (carry $(basename $(dirname $CK))/$(basename $CK); Reorient $RO; insertion $LR_/model_$K0; current chain $A0 %)"
+# e2e <seed> <insertion ckpt> <out.pt> [VAR=val ...]
+e2e() { local s=$1 I=$2 OUT=$3; shift 3; [ -f $OUT ] && return 0
+  if [ $M = rlonly ]; then local A="--after reorient_rl --reorient $RO $ROARGS"; else local A="--after bridge_rl --joint_steps 0"; fi
+  env RAMP=25 RAMP_FROM=0.63 HYB_PLANNER=v2 HYB_GEAR=small HYB_MODE=$M HYB_SPEED=0.5 HYB_NO_DIAG=0 BASE3AX=1 BASE3AX_AXLE=small TASK=$T GEAR=keep "$@" \
+    timeout 1500 python -u scripts/curobo/hybrid_pipe.py --fk_dir scripts/pipeline --seed $s --num_envs 256 --carry $CK --insert $I --headless $A --out $OUT > ${OUT%.pt}.out 2>&1; }
+if [ $M = rlonly ]; then
+  for s in $(seq 8001 8012); do [ -f $D/srec_s$s.pt ] && continue
+    env RAMP=25 RAMP_FROM=0.63 BASE3AX=1 BASE3AX_AXLE=small TASK=$T GEAR=keep RECORD_SWITCH=$D/srec_s$s.pt timeout 3000 python -u experiments/reorient/pipe_reorient.py \
+      --fk_dir scripts/pipeline --seed $s --num_envs 256 --carry $CK --after reorient_rl --reorient $RO --insert $INS0 $ROARGS --out $D/srec_s$s.pipe.pt > $D/srec_s$s.pipe.out 2>&1; done
+  python - > $O/merge.log 2>&1 <<PY
+import torch, os
+D = "$D"
+def m(seeds, name):
+    L = [torch.load(f"{D}/srec_s{s}.pt", weights_only=False) for s in seeds if os.path.exists(f"{D}/srec_s{s}.pt")]; L = [d for d in L if d]
+    K = [k for k, v in L[0].items() if torch.is_tensor(v) and v.dim() >= 1 and k != "peg_xy"]
+    o = {k: torch.cat([d[k] for d in L]) for k in K}; keep = o["held"].bool(); o = {k: v[keep] for k, v in o.items()}
+    o["inhand_switch"] = o["inhand"].clone(); o["inhand"] = o["inhand_handoff"].clone(); o["joint_names"] = L[0]["joint_names"]
+    torch.save(o, f"{D}/{name}.pt"); print(name, len(o["q"]), "held switch states")
+m(range(8001, 8011), "train"); m(range(8011, 8013), "test")
+PY
+else
+  for s in $(seq 9101 9112); do e2e $s $INS0 $D/pipe_s$s.pt RECORD_BRIDGE=$D/rec_s$s.pt; done
+  # merge.py reads rec_s9001..9012 only: link the 9101..9112 recordings under those names in $D/m, merge there, copy back
+  mkdir -p $D/m; for s in $(seq 9101 9112); do ln -sf $(pwd)/$D/rec_s$s.pt $D/m/rec_s$((s - 100)).pt; done
+  python experiments/hybrid_gears/merge.py $D/m > $O/merge.log 2>&1 && cp $D/m/train.pt $D/m/test.pt $D/
+fi
+[ -f $D/train.pt ] || { echo "중단: 상태 기록 실패 ($O/merge.log)" > $O/status.txt; log "FI2_$M: recording failed"; exit 1; }
+log "FI2_$M states: $(tr '\n' ' ' < $O/merge.log | cut -c1-200)"
+SHELF_BRIDGE_STATES=$(pwd)/$D/train.pt python -u scripts/rsl_rl/train.py --task $TI --num_envs 16 --seed 1 --headless --max_iterations 2 --run_name smoke_$RN \
+  --resume --load_run $LR_ --checkpoint model_$K0.pt > $O/smoke/smoke.log 2>&1 || { echo "중단: smoke test 실패" > $O/status.txt; log "FI2_$M: smoke failed"; exit 1; }
+H=4; log "FI2_$M train start (max $H h, until $(date -d "+$H hours" +%H:%M) or so)"
+SHELF_BRIDGE_STATES=$(pwd)/$D/train.pt python -u scripts/rsl_rl/train.py --task $TI --num_envs 256 --seed 42 --headless --max_iterations 100000 --run_name $RN \
+  env.rewards.action_rate.weight=-0.005 agent.save_interval=50 agent.algorithm.entropy_coef=0.001 agent.algorithm.schedule=fixed agent.algorithm.learning_rate=0.00002 \
+  --resume --load_run $LR_ --checkpoint model_$K0.pt > $O/train/train_console.log 2>&1 &
+TP=$!; END=$(( $(date +%s) + H * 3600 )); WHY="wall-clock limit"
+while kill -0 $TP 2>/dev/null; do sleep 60
+  if grep -a -E "Mean reward|Mean value_function loss" $O/train/train_console.log | tail -5 | grep -q -i "nan\|inf"; then WHY="NaN/inf in the training log"; break; fi
+  [ $(date +%s) -ge $END ] && break; done
+if kill -0 $TP 2>/dev/null; then log "FI2_$M: stopping training ($WHY)"; kill -TERM $TP; sleep 30; kill -0 $TP 2>/dev/null && kill -KILL $TP; fi
+wait $TP 2>/dev/null; RUN=$(ls -d $LOGS/*_$RN | tail -1); echo $RUN > $O/run.txt
+LAST=$(ls $RUN | grep -o "model_[0-9]*" | sed 's/model_//' | sort -n | tail -1); log "FI2_$M train end ($WHY; $RUN, last model_$LAST)"
+[ "$WHY" != "wall-clock limit" ] && { echo "중단: $WHY" > $O/status.txt; exit 1; }
+CKS=$(ls $RUN | grep -o "model_[0-9]*" | sed 's/model_//' | sort -n | awk -v k0=$K0 -v last=$LAST '$1 != k0 && ($1 % 500 == 0 || $1 == last)' | sort -rn)
+for k in $CKS; do e2e 42 $RUN/model_$k.pt $O/e2e/i${k}_s42.pt; done
+C=$(for k in $CKS; do [ -f $O/e2e/i${k}_s42.pt ] && echo "$(seated $O/e2e/i${k}_s42.pt) $k"; done | sort -rn | head -2 | cut -d' ' -f2 | tr '\n' ' ')
+log "FI2_$M seed 42 top 2: $C ($(for k in $CKS; do [ -f $O/e2e/i${k}_s42.pt ] && echo -n "$k:$(seated $O/e2e/i${k}_s42.pt) "; done))"
+B=""; BM=-1
+for k in $C; do for s in 7 123; do e2e $s $RUN/model_$k.pt $O/e2e/i${k}_s$s.pt; done; m=$(seated $O/e2e/i${k}_s{42,7,123}.pt)
+  log "FI2_$M model_$k 42/7/123 $m %"; python3 -c "import sys; sys.exit(0 if float('$m') > float('$BM') else 1)" && { B=$k; BM=$m; }; done
+for s in 1001 2002; do e2e $s $RUN/model_$B.pt $O/e2e/i${B}_s$s.pt; done
+M5=$(mean5 $O/e2e/i$B); echo "$B" > $O/best.txt
+python3 experiments/hybrid_gears/compare.py --title "small $M: insertion model_$B fitted to the S-grasp carry vs model_$K0" --row "insertion model_$B=$O/e2e/i$B" \
+  --row "current chain=$P0" --json $O/compare.json > $O/compare.md 2> $O/compare.err
+CF="확인용 1001/2002 $(seated $O/e2e/i${B}_s{1001,2002}.pt) % vs $(seated ${P0}_s{1001,2002}.pt) %"
+if python3 -c "import sys; sys.exit(0 if float('$M5') > float('$A0') else 1)"; then
+  if [ $M = rlonly ]; then echo "$O/e2e/i$B $RUN/model_$B.pt $M5" > $Q7/adopted_allrl_small.txt; echo "$RO" > $Q7/reorient_small.txt
+  else echo "$O/e2e/i$B v2 $RUN/model_$B.pt $M5" > $Q7/adopted_small.txt; echo "$CK" > $Q7/carry_small_hybrid.txt; fi
+  echo "adopted: insertion model_$B, 5 seeds $M5 % > $A0 % ($CF)" > $O/status.txt
+else echo "not adopted: insertion model_$B 5 seeds $M5 % <= $A0 % ($CF)" > $O/status.txt; fi
+{ echo "# FI2_$M: small insertion fitted to the S-grasp round 2 carry (2026-12-11)"; echo; echo "**Status:** $(cat $O/status.txt)"; echo
+  echo "Carry \`$CK\`; Reorient \`$RO\`; start insertion \`$INS0\`; states $D ($(tr '\n' ' ' < $O/merge.log | cut -c1-120)); run \`$RUN\`, LR 2e-5, 4 h."; echo
+  echo "Seed 42 per checkpoint: $(for k in $CKS; do [ -f $O/e2e/i${k}_s42.pt ] && echo -n "model_$k $(seated $O/e2e/i${k}_s42.pt) % · "; done)"; echo; cat $O/compare.md; } > experiments/2026-12-11_FI2_$M.md
+log "STAGE FI2_$M DONE ($(cat $O/status.txt))"

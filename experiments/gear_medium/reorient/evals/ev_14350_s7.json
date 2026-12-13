@@ -1,0 +1,87 @@
+{
+ "policy": "logs/rsl_rl/shelf_retrieval_ur5/2026-12-01_16-12-20_reorient_medium/model_14350.pt",
+ "seed": 7,
+ "n": 256,
+ "success": 76.95,
+ "success_step_p10_50_90": [
+  37.0,
+  42.0,
+  55.0
+ ],
+ "at_success": {
+  "z": [
+   0.47,
+   0.48,
+   0.49
+  ],
+  "xy_mm": [
+   1.01,
+   4.02,
+   9.19
+  ],
+  "tilt": [
+   0.22,
+   0.54,
+   0.88
+  ],
+  "inhand": [
+   10.63,
+   38.76,
+   63.9
+  ],
+  "qd": [
+   0.06,
+   0.16,
+   0.53
+  ]
+ },
+ "fail_min_tilt": [
+  0.22,
+  1.43,
+  13.85
+ ],
+ "fail_min_dist_mm": [
+  5.28,
+  21.5,
+  99.88
+ ],
+ "drop": 0.0,
+ "slip": 2.34,
+ "floor_drop": 0.0,
+ "blowup": 0.0,
+ "timeout_no_success": 20.7,
+ "slip_mm_all": [
+  0.2,
+  0.3,
+  0.49
+ ],
+ "slip_deg_all": [
+  0.02,
+  0.05,
+  0.19
+ ],
+ "slip_mm_p99": 15.06,
+ "slip_deg_p99": 19.42,
+ "bins": {
+  "0-15": {
+   "n": 27,
+   "success": 100.0,
+   "drop_slip": 0.0
+  },
+  "15-30": {
+   "n": 39,
+   "success": 94.87,
+   "drop_slip": 0.0
+  },
+  "30-60": {
+   "n": 129,
+   "success": 80.62,
+   "drop_slip": 3.88
+  },
+  "60-181": {
+   "n": 61,
+   "success": 47.54,
+   "drop_slip": 1.64
+  }
+ }
+}

@@ -1,0 +1,1 @@
+adopted: Reorient model_18800, 5 seeds 45.78 % > 33.28 % (확인용 1001/2002 44.53 % vs 33.59 %)

@@ -1,0 +1,63 @@
+{
+ "policy": "logs/rsl_rl/shelf_retrieval_ur5/2026-11-29_16-47-14_insert_handoff_v1b/model_5900.pt",
+ "seed": 42,
+ "n": 256,
+ "success": 0.0,
+ "success_step_p10_50_90": null,
+ "at_success": {
+  "z": null,
+  "xy_mm": null,
+  "tilt": null,
+  "inhand": null,
+  "qd": null
+ },
+ "fail_min_tilt": [
+  1.35,
+  21.96,
+  52.12
+ ],
+ "fail_min_dist_mm": [
+  4.96,
+  9.89,
+  87.37
+ ],
+ "drop": 0.0,
+ "slip": 72.66,
+ "floor_drop": 0.0,
+ "blowup": 0.0,
+ "timeout_no_success": 27.34,
+ "slip_mm_all": [
+  0.27,
+  8.13,
+  20.11
+ ],
+ "slip_deg_all": [
+  0.1,
+  15.71,
+  26.2
+ ],
+ "slip_mm_p99": 30.46,
+ "slip_deg_p99": 44.3,
+ "bins": {
+  "0-15": {
+   "n": 86,
+   "success": 0.0,
+   "drop_slip": 91.86
+  },
+  "15-30": {
+   "n": 57,
+   "success": 0.0,
+   "drop_slip": 89.47
+  },
+  "30-60": {
+   "n": 73,
+   "success": 0.0,
+   "drop_slip": 65.75
+  },
+  "60-181": {
+   "n": 40,
+   "success": 0.0,
+   "drop_slip": 20.0
+  }
+ }
+}

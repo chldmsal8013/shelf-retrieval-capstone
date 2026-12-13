@@ -1,0 +1,2 @@
+hybrid 8250
+rlonly 8250

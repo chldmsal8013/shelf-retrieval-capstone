@@ -1,0 +1,1 @@
+logs/rsl_rl/shelf_retrieval_ur5/2026-12-07_03-47-02_insert_tc7_I_small/model_11000.pt

@@ -1,0 +1,112 @@
+{
+ "ckpt": "logs/rsl_rl/shelf_retrieval_ur5/2026-12-01_20-40-21_insert_medium/model_8300.pt",
+ "task": "Isaac-ShelfRetrieval-Place-InsertFromBridge-Medium-V0",
+ "seed": 123,
+ "N": 256,
+ "seated": 54.6875,
+ "released": 16.796875,
+ "drop": 1.5625,
+ "drop_before_release": 4,
+ "drop_after_release": 0,
+ "blowup": 0.0,
+ "timeout": 98.4375,
+ "seated_given_released": 88.37209343910217,
+ "seated_without_release": 102,
+ "release_step": [
+  18.0,
+  22.0,
+  42.8
+ ],
+ "rel_seated": {
+  "n": 38,
+  "xy_mm": [
+   1.479,
+   2.235,
+   2.651
+  ],
+  "z": [
+   0.326,
+   0.329,
+   0.337
+  ],
+  "tilt": [
+   1.964,
+   7.429,
+   9.254
+  ],
+  "lin_speed": [
+   0.039,
+   0.133,
+   0.29
+  ],
+  "ang_speed": [
+   2.427,
+   7.178,
+   19.242
+  ]
+ },
+ "rel_failed": {
+  "n": 5,
+  "xy_mm": [
+   1.644,
+   2.071,
+   3.343
+  ],
+  "z": [
+   0.33,
+   0.336,
+   0.338
+  ],
+  "tilt": [
+   6.284,
+   8.067,
+   9.101
+  ],
+  "lin_speed": [
+   0.029,
+   0.114,
+   0.491
+  ],
+  "ang_speed": [
+   3.559,
+   6.387,
+   26.569
+  ]
+ },
+ "grace": {
+  "steps": 18,
+  "max_finger_open_rad": 0.4765567183494568,
+  "max_target_below_closed": 0.0,
+  "released_before_grace": 0
+ },
+ "bins": {
+  "0-15": {
+   "n": 34,
+   "seated": 88.23529481887817,
+   "released": 41.17647111415863,
+   "drops": 0,
+   "release_step_p50": 18.5
+  },
+  "15-30": {
+   "n": 44,
+   "seated": 79.54545617103577,
+   "released": 15.909090638160706,
+   "drops": 0,
+   "release_step_p50": 19.0
+  },
+  "30-60": {
+   "n": 118,
+   "seated": 55.084747076034546,
+   "released": 16.101695597171783,
+   "drops": 3,
+   "release_step_p50": 23.0
+  },
+  "60-181": {
+   "n": 60,
+   "seated": 16.66666716337204,
+   "released": 5.000000447034836,
+   "drops": 1,
+   "release_step_p50": 23.0
+  }
+ }
+}

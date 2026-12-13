@@ -1076,3 +1076,534 @@ class UR5ShelfRetrievalPlaceCarryFixSmallEnvCfg(UR5ShelfRetrievalPlaceCarryFixEn
         self.scene.object.spawn.mass_props.mass = 0.0049
         # small gear on Place-V0 overflowed the default stack (needed ~67 MB at 256 envs, 11-26 grasp test)
         self.sim.physx.gpu_collision_stack_size = 2**28
+
+
+# ================= CarryFix2: grasp without wall pushing (11-28, notes experiments/2026-11-28_carryfix2_large.md) =================
+CARRYFIX2_WALL_W = -2.0  # x 0..1 per step with the gear at / pressed into a shelf-1 wall (pushing lasts tens of steps)
+CARRYFIX2_VERT_W = 1.0  # x |cos| gripper axis vs vertical, near and above the gear still on the floor (< grasp_hold 3/step)
+CARRYFIX2_LIP_W = -3.0  # x 0..1 gripper bodies / gear in the 6 cm under the shelf-1 ceiling at the front lip
+CARRYFIX2_LIP_BODIES = ["wrist_3_link", "left_outer_knuckle", "right_outer_knuckle", "left_inner_finger", "right_inner_finger"]
+
+
+@configclass
+class UR5ShelfRetrievalPlaceCarryFix2LargeEnvCfg(UR5ShelfRetrievalPlaceCarryFixLargeEnvCfg):
+    """Place-CarryFix-Large-V0 + three grasp-shaping terms (from the 11-27 shelf diagnosis), resumed from model_5700:
+    gear-wall contact cost (shelf-1 side / back walls, large gear radius 31 mm), top-down approach reward before the
+    grasp, ceiling front-lip cost. Observation / action spaces unchanged (44 obs), so model_5700 loads as is.
+    The reset-carry-over fix (mdp.reset_held_at_pose refresh_contacts, 11-28) does not apply here: this env starts
+    with the gripper open and the gear on the floor, which the check showed is not affected."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        finger = SceneEntityCfg("robot", joint_names=["finger_joint"])
+        self.rewards.gear_wall = RewTerm(func=mdp.place_gear_wall_contact, weight=CARRYFIX2_WALL_W, params={"radius": 0.031})
+        self.rewards.vertical_approach = RewTerm(func=mdp.place_vertical_approach, weight=CARRYFIX2_VERT_W, params={"finger_cfg": finger})
+        self.rewards.ceiling_lip = RewTerm(func=mdp.place_ceiling_lip_contact, weight=CARRYFIX2_LIP_W, params={"body_names": CARRYFIX2_LIP_BODIES})
+
+
+# CarryFix3-Large (11-28): CarryFix2 with the wall-contact cost about 10x stronger. In CarryFix2 the wall term averaged
+# -0.15 per second of episode against about +31 per second of positive terms (0.5 %); at -20 it is about -1.5 (5 %),
+# the size of the in-hand angle cost, which did change the grasp angle.
+CARRYFIX3_WALL_W = -20.0
+
+
+@configclass
+class UR5ShelfRetrievalPlaceCarryFix3LargeEnvCfg(UR5ShelfRetrievalPlaceCarryFix2LargeEnvCfg):
+    """Place-CarryFix2-Large-V0 with gear_wall weight -20 (was -2). Everything else unchanged; resumed from CarryFix2 model_8200."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.rewards.gear_wall.weight = CARRYFIX3_WALL_W
+
+
+# ================= InsertFromHandoff-Large (11-28, notes experiments/2026-11-28_insert_handoff.md) =================
+# Insertion straight from the carry policy's hand-off (CarryFix3 model_8800: env grasp mask + gear within 3 cm xy of the
+# peg), no bridge. Reset = recorded hand-off states (all 12 joints, gear pose; experiments/insert_handoff/record).
+HANDOFF_STATES_TRAIN = os.path.expanduser("~/shelf_retrieval/experiments/insert_handoff/record/train.pt")
+# 3-axle base with its LARGE axle at the carry target (0, 0.62) (base origin +55.5 mm in x from PLACE_3AX_BASE_POS), so the
+# recorded hand-off joint states are used exactly as recorded and the all-RL pipeline needs no shift.
+HANDOFF_3AX_BASE_POS = (PLACE_3AX_BASE_POS[0] - PLACE_3AX_AXLE_XY["large"][0], PLACE_PEG_POS[1], PLACE_PEG_POS[2])
+# arm action relative to the episode start pose, per-joint scale = ~p95 / 2 of the joint move from a hand-off state to the
+# gear upright in the release band (experiments/insert_handoff/need_dq.py, 569 IK solutions: p95 pan 0.52, lift 0.47,
+# elbow 0.75, wrist 1 2.06, wrist 2 1.57, wrist 3 1.89 rad), so |action| <= ~2 covers 95 % of the needed moves
+HANDOFF_ARM_SCALE = {"shoulder_pan_joint": 0.25, "shoulder_lift_joint": 0.25, "elbow_joint": 0.4,
+                     "wrist_1_joint": 1.0, "wrist_2_joint": 0.8, "wrist_3_joint": 1.0}
+# gear upright progress weight. 30 at first (100 deg -> 0 = 16.7 x dt 0.02 = 0.33 per episode): attempt 1 (11-28) did not turn
+# the gear in 300 iterations, against ~14 per episode for just holding it (reaching 0.67 + grasp_hold 0.49 per s). x10:
+# a full turn now pays ~3.3 per episode, more than all the other shaping terms together (descend <= ~0.9)
+HANDOFF_UPRIGHT_W = 300.0
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromHandoffLargeEnvCfg(UR5ShelfRetrievalPlaceLowStartLargeEnvCfg):
+    """Large-gear insertion from recorded carry hand-off states (no bridge): Place-LowStart-Large-V0 (rewards, latch with grace
+    18 and auto release within 4 mm / band 0.326-0.340 / tilt 10 deg, targets at (0, 0.62)) with
+    - the 3-axle base, large axle at (0, 0.62) (HANDOFF_3AX_BASE_POS), collision stack 2**28 as the 3-axle large env;
+    - reset from recorded hand-off states (mdp.reset_held_from_states, refresh_contacts on) instead of the low-start poses;
+    - + gear axis observation (as CarryFix, appended last: 43 -> 46);
+    - arm action relative to the episode start pose with per-joint scale HANDOFF_ARM_SCALE (was: fixed upright pose +- 0.1);
+    - + gear upright progress reward (HANDOFF_UPRIGHT_W)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        _use_3axle_base(self)
+        self.scene.peg.init_state.pos = HANDOFF_3AX_BASE_POS
+        self.sim.physx.gpu_collision_stack_size = 2**28
+        self.events.reset_held_low = None
+        self.events.reset_handoff = EventTerm(
+            func=mdp.reset_held_from_states, mode="reset",
+            params={"states_file": os.environ.get("SHELF_HANDOFF_STATES", HANDOFF_STATES_TRAIN), "refresh_contacts": True},
+        )
+        self.observations.policy.gear_axis = ObsTerm(func=mdp.object_axis_in_robot_root_frame)
+        a = self.actions.arm_action
+        self.actions.arm_action = mdp.EpisodeStartRelativeJointPositionActionCfg(
+            asset_name=a.asset_name, joint_names=list(HANDOFF_ARM_SCALE), scale=dict(HANDOFF_ARM_SCALE))
+        self.rewards.gear_upright = RewTerm(func=mdp.place_gear_upright_progress, weight=HANDOFF_UPRIGHT_W)
+
+
+# ================= InsertFromHandoff V1 (11-29, experiments/2026-11-29_insert_handoff_v1.md) =================
+# one-shot release-quality reward weight (x dt 0.02: 20 for a centred, upright gear at rest on the release step; drop penalty
+# is -1000 x dt = -20, a seat ~2 per step)
+HANDOFF_V1_RELEASE_Q_W = 1000.0
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromHandoffLargeV1EnvCfg(UR5ShelfRetrievalPlaceInsertFromHandoffLargeEnvCfg):
+    """InsertFromHandoff V0 (hand-off state resets with refresh_contacts, gear-axis observation, episode-start-relative arm
+    action, gear upright reward, 3-axle base) with the gripper taken out of the policy:
+    - gripper_action = AutoReleaseGripperAction: no policy input (action 7 -> 6, last-action observation 7 -> 6, observations
+      46 -> 45); the automatic release rule and values are unchanged (as the 3-axle large env / model_3200: grace 18 steps,
+      gear within 4 mm of the axle, root z 0.326-0.340, tilt < 10 deg);
+    - gripper_raw penalty removed (there is no gripper output);
+    - + one-shot release-quality reward on the latch step (more for a gear centred, upright and at rest).
+    release_on_axle is kept: the first run (11-29, run a) replaced it with the quality reward and the release rate fell from
+    12-19 % (V0) to 4-10 % with seated flat at 2-5 %, since release_on_axle was the main reward for releasing at all."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        g = self.actions.gripper_action
+        self.actions.gripper_action = mdp.AutoReleaseGripperActionCfg(
+            asset_name=g.asset_name, joint_names=g.joint_names, scale=g.scale, use_default_offset=g.use_default_offset,
+            offset=g.offset, clip=g.clip, latch_below=g.latch_below, open_target=g.open_target, peg_xy=tuple(g.peg_xy),
+            band_max_xy=g.band_max_xy, band_z_min=g.band_z_min, band_z_max=g.band_z_max, seat_z_max=g.seat_z_max,
+            latch_grace_steps=g.latch_grace_steps, grace_target=g.grace_target, latch_max_xy=g.latch_max_xy,
+            auto_release=True, auto_max_tilt_deg=g.auto_max_tilt_deg, open_ramp_steps=g.open_ramp_steps,
+            open_ramp_from=g.open_ramp_from,
+        )
+        self.rewards.gripper_raw = None
+        self.rewards.release_quality = RewTerm(func=mdp.place_release_quality, weight=HANDOFF_V1_RELEASE_Q_W)
+
+
+# ================= InsertFromBridge-Large (11-29, experiments/2026-11-29_insert_bridge.md) =================
+# RL insertion from the end of the scripted bridge (CarryFix3 model_8800 carry -> bridge: gear axis turned vertical, gear moved
+# to 0.48 m over the peg), states recorded with pipeline_shelf.py RECORD_BRIDGE (experiments/insert_bridge/record).
+BRIDGE_STATES_TRAIN = os.path.expanduser("~/shelf_retrieval/experiments/insert_bridge/record/train.pt")
+# episode: the pipeline's 12 s minus the carry + bridge (hand-off at step ~77 + 150 bridge steps = ~227 of 600 steps)
+BRIDGE_EPISODE_S = 7.5
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromBridgeLargeEnvCfg(UR5ShelfRetrievalPlaceLowStartLargeEnvCfg):
+    """Large-gear RL insertion from recorded bridge-end states: Place-LowStart-Large-V0 recipe (rewards, observations, arm
+    action = upright pre-insertion pose over the axle (PLACE_LARGE_ARM_OFFSET) + 0.1 rad x action, as model_3200) with
+    - the 3-axle base, large axle at (0, 0.62) (HANDOFF_3AX_BASE_POS, as the pipeline's BASE3AX scene), collision stack 2**28;
+    - reset from recorded bridge-end states (mdp.reset_held_from_states, refresh_contacts on) instead of the low-start poses;
+    - + gear axis observation (as CarryFix, appended last);
+    - gripper out of the policy (AutoReleaseGripperAction as InsertFromHandoff V1): the automatic release rule and values are
+      unchanged (grace 18, 4 mm, root z 0.326-0.340, tilt < 10 deg); gripper_raw penalty removed. Observations 45, actions 6;
+    - episode BRIDGE_EPISODE_S (the time left in the pipeline after the bridge)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        _use_3axle_base(self)
+        self.scene.peg.init_state.pos = HANDOFF_3AX_BASE_POS
+        self.sim.physx.gpu_collision_stack_size = 2**28
+        self.episode_length_s = BRIDGE_EPISODE_S
+        self.events.reset_held_low = None
+        self.events.reset_bridge = EventTerm(
+            func=mdp.reset_held_from_states, mode="reset",
+            params={"states_file": os.environ.get("SHELF_BRIDGE_STATES", BRIDGE_STATES_TRAIN), "refresh_contacts": True},
+        )
+        self.observations.policy.gear_axis = ObsTerm(func=mdp.object_axis_in_robot_root_frame)
+        g = self.actions.gripper_action
+        self.actions.gripper_action = mdp.AutoReleaseGripperActionCfg(
+            asset_name=g.asset_name, joint_names=g.joint_names, scale=g.scale, use_default_offset=g.use_default_offset,
+            offset=g.offset, clip=g.clip, latch_below=g.latch_below, open_target=g.open_target, peg_xy=tuple(g.peg_xy),
+            band_max_xy=g.band_max_xy, band_z_min=g.band_z_min, band_z_max=g.band_z_max, seat_z_max=g.seat_z_max,
+            latch_grace_steps=g.latch_grace_steps, grace_target=g.grace_target, latch_max_xy=g.latch_max_xy,
+            auto_release=True, auto_max_tilt_deg=g.auto_max_tilt_deg, open_ramp_steps=g.open_ramp_steps,
+            open_ramp_from=g.open_ramp_from,
+        )
+        self.rewards.gripper_raw = None
+
+
+# ================= Grasp-FromPregrasp-Large (11-30, experiments/2026-11-30_grasp_pregrasp.md) =================
+# Short grasp for the cuRobo hybrid: start at the pre-grasp pose cuRobo plans to (gripper open, pointing down, 10 cm over the
+# gear root) with an arrival error, grasp, lift 5 cm and hold 10 steps. Taking the gear out of the shelf is cuRobo's part.
+# Episode 4 s (200 steps): the scripted vertical grasp (experiments/shelf_diag/vgrasp.py: descend 10 cm at 1.5 mm/step ~60
+# steps, close 40, lift 5 cm at 2 mm/step ~25, hold 10) takes ~135 steps; 200 leaves ~1.5x that, vs 600 for the full carry.
+from isaaclab.managers import TerminationTermCfg as DoneTerm  # noqa: E402
+
+GP_EPISODE_S = 4.0
+GP_SUCCESS_W = 50.0  # success bonus x (0.3 .. 1 by in-hand angle): 15-50 per episode, > the shaping sum (~10-20 per episode)
+GP_FAIL_W = -5.0  # push / tip termination
+
+
+@configclass
+class UR5ShelfRetrievalGraspFromPregraspLargeEnvCfg(UR5ShelfRetrievalPlaceCarryFixLargeEnvCfg):
+    """Place-CarryFix-Large-V0 scene, gear (large, 26 g), gear spawn randomisation, observations (44, gear axis included) and
+    actions unchanged, with
+    - reset: arm by IK to 10 cm over the gear root (+-5 mm xy, +-5 mm z, gripper yaw +-30 deg around the reset yaw), gripper
+      open (mdp.reset_arm_pregrasp, after the gear reset);
+    - success termination: held (grasp mask + gear within 5 cm of the EE point) and lifted >= 5 cm for 10 consecutive steps;
+    - failure terminations (small penalty): gear slid > 2 cm horizontally before success; gear tilted >= 20 deg near the floor;
+    - rewards: reaching, grasp hold, lift progress / lifted (5 cm), top-down approach, approach speed cost, in-hand angle cost,
+      success bonus larger for a smaller in-hand angle; all carry / peg / insertion / waypoint terms removed;
+    - episode GP_EPISODE_S."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.episode_length_s = GP_EPISODE_S
+        finger = SceneEntityCfg("robot", joint_names=["finger_joint"])
+        self.events.reset_arm_pregrasp = EventTerm(func=mdp.reset_arm_pregrasp, mode="reset")
+        keep = {"reaching_object", "grasp_hold", "action_rate", "joint_vel", "inhand_angle", "approach_speed", "ee_below_floor"}
+        for name in list(vars(self.rewards)):
+            if not name.startswith("_") and name not in keep:
+                setattr(self.rewards, name, None)
+        self.rewards.grasp_hold = RewTerm(func=mdp.object_grasped, weight=3.0, params={"finger_cfg": finger})
+        self.rewards.grasp_lift_progress = RewTerm(
+            func=mdp.object_grasp_lift_progress, weight=5.0, params={"rest_height": 0.195, "max_rise": 0.05, "finger_cfg": finger})
+        self.rewards.lifting_object = RewTerm(
+            func=mdp.object_lifted_and_grasped, weight=15.0, params={"minimal_height": 0.245, "finger_cfg": finger})
+        self.rewards.vertical_approach = RewTerm(func=mdp.place_vertical_approach, weight=1.0, params={"finger_cfg": finger})
+        self.rewards.success_bonus = RewTerm(func=mdp.gp_success_bonus, weight=GP_SUCCESS_W)
+        self.rewards.fail_event = RewTerm(func=mdp.gp_fail_event, weight=GP_FAIL_W)
+        self.terminations.gp_success = DoneTerm(func=mdp.gp_success)
+        self.terminations.gp_pushed = DoneTerm(func=mdp.gp_pushed)
+        self.terminations.gp_tipped = DoneTerm(func=mdp.gp_tipped)
+
+
+# ================= CarryFix4-Large (11-30, experiments/2026-11-30_carryfix4_large.md) =================
+# CarryFix3 (task, rewards, observations, actions unchanged; resumed from model_8800) + pre-lift push limit with a curriculum
+# (10 -> 7 -> 5 -> 4 -> 3 cm, rules in mdp/carryfix4.py) + in-hand angle bonus at the lift moment.
+# Bonus 30 x exp(-angle / 15 deg) once per episode: 30 at 0 deg, 11 at 15 deg, 4 at 30 deg. The in-hand cost of CarryFix (-2.5 x
+# angle / 90 per s held) over a ~5 s carry is -2.1 at 15 deg, -4.2 at 30 deg, so the bonus makes a straight grasp clearly worth more.
+# Push penalty -5 once: small next to what the episode loses by ending (grasp / carry rewards).
+from isaaclab.managers import CurriculumTermCfg as CurrTerm  # noqa: E402
+
+CF4_LIFT_BONUS_W = 30.0
+CF4_PUSH_W = -5.0
+
+
+@configclass
+class CarryFix4CurriculumCfg:
+    push_limit_cm = CurrTerm(func=mdp.cf4_push_curriculum)
+
+
+@configclass
+class UR5ShelfRetrievalPlaceCarryFix4LargeEnvCfg(UR5ShelfRetrievalPlaceCarryFix3LargeEnvCfg):
+    """Place-CarryFix3-Large-V0 + pre-lift push termination (curriculum limit) + lift in-hand bonus. 44 obs / 7 actions as before."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.events.cf4_reset = EventTerm(func=mdp.cf4_reset, mode="reset")
+        self.terminations.cf4_pushed = DoneTerm(func=mdp.cf4_pushed)
+        self.rewards.cf4_push = RewTerm(func=mdp.cf4_push_event, weight=CF4_PUSH_W)
+        self.rewards.cf4_lift_bonus = RewTerm(func=mdp.cf4_lift_bonus, weight=CF4_LIFT_BONUS_W)
+        self.curriculum = CarryFix4CurriculumCfg()
+
+
+# ================= Reorient-FromHandoff-Large (11-30, experiments/2026-11-30_reorient.md) =================
+# All-RL replacement of the scripted bridge: from the recorded carry hand-off states (model_8800), turn the gear upright and
+# bring it, at rest, into the range of start states InsertFromBridge (model_5700) was trained on (target values in
+# mdp/reorient.py, from the bridge-end states the bridge reached). The gripper stays closed (no policy output, no release).
+REORIENT_EPISODE_S = 4.0  # 200 steps; the scripted bridge takes 150
+REORIENT_SUCCESS_W = 40.0
+REORIENT_FAIL_W = -40.0  # drop / slip, once (> the success bonus, so risky turns do not pay)
+
+
+@configclass
+class UR5ShelfRetrievalReorientFromHandoffLargeEnvCfg(UR5ShelfRetrievalPlaceInsertFromHandoffLargeV1EnvCfg):
+    """InsertFromHandoff V1 scene / reset (recorded hand-off states, refresh_contacts), observations (45, gear axis included)
+    and arm action (episode-start pose + HANDOFF_ARM_SCALE x action, 6 outputs), with
+    - gripper held closed all episode (AutoReleaseGripperAction with an empty release band: no policy output, never opens);
+    - all insertion rewards removed; new: progress to the target point (gear root at (axle xy, 0.479)), tilt decrease, wrist
+      pose (arm joints into the target box), fine closeness near the target, success bonus, drop / slip penalties;
+    - terminations: success (target range at rest for 10 steps), drop, slip (+ time-out, blowup, floor drop as before);
+    - episode REORIENT_EPISODE_S."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.episode_length_s = REORIENT_EPISODE_S
+        g = self.actions.gripper_action
+        g.band_z_min, g.band_z_max = 9.0, -9.0  # empty band: the auto release never fires, the gripper stays at grace_target (closed)
+        for name in list(vars(self.rewards)):
+            if name not in ("action_rate", "joint_vel") and getattr(self.rewards, name) is not None:
+                setattr(self.rewards, name, None)
+        self.events.ro_reset = EventTerm(func=mdp.ro_reset, mode="reset")
+        self.terminations.ro_success = DoneTerm(func=mdp.ro_success)
+        self.terminations.ro_dropped = DoneTerm(func=mdp.ro_dropped)
+        self.terminations.ro_slipped = DoneTerm(func=mdp.ro_slipped)
+        self.rewards.ro_dist = RewTerm(func=mdp.ro_progress, weight=100.0, params={"key": "d", "max_step": 0.01})  # 0.1 m -> 10
+        self.rewards.ro_tilt = RewTerm(func=mdp.ro_progress, weight=0.1, params={"key": "tilt", "max_step": 5.0})  # 100 deg -> 10
+        self.rewards.ro_pose = RewTerm(func=mdp.ro_progress, weight=3.0, params={"key": "exc", "max_step": 0.2})  # ~3.5 rad -> ~10
+        self.rewards.ro_fine_pos = RewTerm(func=mdp.ro_progress, weight=5.0, params={"key": "fd"})  # 0 -> 2 near the target: 10
+        self.rewards.ro_fine_tilt = RewTerm(func=mdp.ro_progress, weight=5.0, params={"key": "ft"})  # 0 -> 1 near upright: 5
+        self.rewards.ro_success = RewTerm(func=mdp.ro_event, weight=REORIENT_SUCCESS_W, params={"key": "succ"})
+        self.rewards.ro_drop = RewTerm(func=mdp.ro_event, weight=REORIENT_FAIL_W, params={"key": "drop"})
+        self.rewards.ro_slip = RewTerm(func=mdp.ro_event, weight=REORIENT_FAIL_W, params={"key": "slip"})
+
+
+# Reorient V1 (12-01): V0 (from V1 model_5900) moved the gear to the target point but stopped turning it (held-out closest tilt
+# p50 52.8 -> 56.5 deg over 300 iterations, 0 % success): position progress (100 / m: ~9 for the ~9 cm move) out-paid turning
+# (0.1 / deg). Here turning dominates: tilt 0.5 / deg (100 deg -> 50), position 30 / m, fine tilt 15; drop / slip -60 so a fast
+# turn that slips at the end still loses (+50 - 60).
+@configclass
+class UR5ShelfRetrievalReorientFromHandoffLargeV1EnvCfg(UR5ShelfRetrievalReorientFromHandoffLargeEnvCfg):
+    """Reorient V0 with turn-first reward weights (see the comment above); env, observations, actions, success unchanged."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.rewards.ro_tilt.weight = 0.5
+        self.rewards.ro_dist.weight = 30.0
+        self.rewards.ro_fine_tilt.weight = 15.0
+        self.rewards.ro_drop.weight = -60.0
+        self.rewards.ro_slip.weight = -60.0
+
+
+# Reorient V2 (12-01): V1 turned the gear (closest tilt p50 ~25 deg, 29 % within 2 deg) but never at the target height: at its
+# closest tilt the gear root sat at ~0.39 m (target 0.479), 0 % inside the height range, xy within 4 mm 5.5 %. The tilt term
+# (50 per full turn) out-paid the ~9 cm height loss (30 / m = 2.7). V2 adds a joint-closeness progress term,
+# exp(-d / 3 cm) x exp(-tilt / 10 deg) (0 -> 1 pays 30), and raises position back to 60 / m.
+@configclass
+class UR5ShelfRetrievalReorientFromHandoffLargeV2EnvCfg(UR5ShelfRetrievalReorientFromHandoffLargeV1EnvCfg):
+    """Reorient V1 + joint-closeness progress term (ro_joint) and position weight 60; env, observations, actions, success unchanged."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.rewards.ro_dist.weight = 60.0
+        self.rewards.ro_joint = RewTerm(func=mdp.ro_progress, weight=30.0, params={"key": "fj"})
+
+
+# Reorient V3 (12-01): V2 + success range from the InsertFromBridge model_5700 tolerance study (experiments/reorient/tolerance,
+# one error at a time on held-out bridge-end states, seed 42; base 67 % seated). Within ~7 points of base (about 2 x the seed noise):
+# tilt <= 15 deg (20 deg: -20), xy <= 30 mm (all tested), height -8 .. +2 cm (-10 cm: -13, +4 cm: -10). Wrist 3 rotated 30 deg: -12.5,
+# 90 deg: -17. The joint box stays for pan / lift / elbow / wrist 1 / wrist 2, widened from 0.1 to 0.3 rad (the tilt perturbations moved
+# the joints by up to ~0.6 rad at small cost), and is dropped for wrist 3: V2 (model_7350) reaches the geometric range with wrist 3 near
+# its hand-off angle (~2.3 rad vs ~5.6 at the bridge end; joint excess p50 2.9 rad where tilt / xy / z were met), the gear is ~round,
+# and the yaw test above costs 12-17 points, not a collapse. The real effect is measured end to end.
+# Chosen range (a margin inside the flat part): xy <= 20 mm, gear root z 0.40-0.50 m, tilt <= 12 deg.
+# At rest: gear speed <= 0.13 m/s as before; the joint-speed test (<= 0.5 rad/s) only on pan / lift / elbow. V2 chatters its wrists in
+# place (wrist 3 reads ~3 rad/s while its angle moves 0.07 rad over 90 steps), which the all-joint test reads as motion. 10-step hold.
+REORIENT_V3_REGION = {"xy": 0.020, "z": (0.40, 0.50), "tilt": 12.0, "q_margin": 0.30, "q_mask": (True, True, True, True, True, False),
+                      "qd_mask": (True, True, True, False, False, False)}
+
+
+@configclass
+class UR5ShelfRetrievalReorientFromHandoffLargeV3EnvCfg(UR5ShelfRetrievalReorientFromHandoffLargeV2EnvCfg):
+    """Reorient V2 with the success range REORIENT_V3_REGION (read by mdp.reorient.ro_region); rewards as V2."""
+
+    ro_region: dict = REORIENT_V3_REGION
+
+
+# ================= InsertFromBridge-Large-V1 (12-01, experiments/2026-12-01_insert_mix.md) =================
+# model_5700 fine-tune for the all-RL chain: start states 50/50 from the scripted-bridge ends (insert_bridge/record/train.pt) and
+# the Reorient V3 hand-over states (model_10600, V3-range switch or 200-step budget; insert_mix/record), whose arm configuration is
+# outside the bridge-end range (wrist 3 ~3 rad off). Arm frame: V0's absolute frame shifted by the part of the start pose outside
+# the bridge-end core box (mdp.ClampedStartShiftJointPositionAction; RO_Q_LO / RO_Q_HI = core p1 / p99), so on bridge-end starts
+# the policy acts exactly as model_5700 and on hand-over starts action 0 does not swing the arm across. Everything else as V0.
+from ...mdp.reorient import RO_Q_HI as _CORE_HI, RO_Q_LO as _CORE_LO  # noqa: E402
+
+INSERT_MIX_TRAIN = os.path.expanduser("~/shelf_retrieval/experiments/insert_mix/record/mix_train.pt")
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromBridgeLargeV1EnvCfg(UR5ShelfRetrievalPlaceInsertFromBridgeLargeEnvCfg):
+    """Place-InsertFromBridge-Large-V0 + mixed start states (SHELF_BRIDGE_STATES overrides, default INSERT_MIX_TRAIN) + arm frame
+    shifted by the start pose's excess over the bridge-end core box. 45 obs / 6 actions as V0, so model_5700 loads unchanged."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.events.reset_bridge.params["states_file"] = os.environ.get("SHELF_BRIDGE_STATES", INSERT_MIX_TRAIN)
+        g = self.actions.arm_action
+        self.actions.arm_action = mdp.ClampedStartShiftJointPositionActionCfg(
+            asset_name=g.asset_name, joint_names=g.joint_names, scale=g.scale, offset=g.offset,
+            use_default_offset=g.use_default_offset, clip=g.clip, preserve_order=g.preserve_order,
+            core_lo=tuple(_CORE_LO), core_hi=tuple(_CORE_HI),
+        )
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromBridgeLargeV2EnvCfg(UR5ShelfRetrievalPlaceInsertFromBridgeLargeEnvCfg):
+    """12-01: Place-InsertFromBridge-Large-V0 (absolute arm frame, unchanged) + mixed start states (SHELF_BRIDGE_STATES overrides,
+    default INSERT_MIX_TRAIN = bridge ends + Reorient V3 hand-overs). Replaces V1: model_5700 on held-out hand-over states seats
+    51.6 % in the absolute frame vs 30.1 % in V1's shifted frame (most hand-overs are at the 200-step budget with wrist 3 near 2 pi,
+    close enough to the bridge-end range that the absolute frame works; the shift only helps the ~5 % V3-success states)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.events.reset_bridge.params["states_file"] = os.environ.get("SHELF_BRIDGE_STATES", INSERT_MIX_TRAIN)
+
+
+# ================= medium / small gear: Reorient + InsertFromBridge (12-01, experiments/2026-12-01_gear_transfer.md) =================
+# Same recipe as large (Reorient V3 -> InsertFromBridge V0 frame), with the gear swapped and the 3-axle base shifted so that gear's
+# own axle is at the carry target (0, 0.62) (as the transfer test, pipe_reorient.py BASE3AX_AXLE): all targets stay at (0, 0.62).
+# Start states: the gear's recorded carry hand-offs (Reorient) / the gear Reorient's hand-over states (InsertFromBridge),
+# experiments/gear_<g>/record (SHELF_HANDOFF_STATES / SHELF_BRIDGE_STATES override).
+GEAR_VARIANTS = {
+    "medium": dict(usd=MEDIUM_GEAR_CENTERED_USD, mass=0.012, finger_lo=0.30, stack=2**28, ramp=None),
+    "small": dict(usd=SMALL_GEAR_CENTERED_USD, mass=0.0049, finger_lo=0.50, stack=2**29, ramp=(25, 0.63)),
+}
+_GEAR_REC = os.path.expanduser("~/shelf_retrieval/experiments/gear_{}/record/{}.pt")
+
+
+def _gear_variant(cfg, gear: str):
+    v = GEAR_VARIANTS[gear]
+    cfg.scene.object.spawn.usd_path = os.path.abspath(v["usd"])
+    cfg.scene.object.spawn.mass_props.mass = v["mass"]
+    cfg.grasp_finger_lo = v["finger_lo"]
+    cfg.scene.peg.init_state.pos = (PLACE_3AX_BASE_POS[0] - PLACE_3AX_AXLE_XY[gear][0], PLACE_PEG_POS[1], PLACE_PEG_POS[2])
+    cfg.sim.physx.gpu_collision_stack_size = v["stack"]
+    if v["ramp"] is not None:
+        cfg.actions.gripper_action.open_ramp_steps, cfg.actions.gripper_action.open_ramp_from = v["ramp"]
+
+
+@configclass
+class UR5ShelfRetrievalReorientFromHandoffMediumV3EnvCfg(UR5ShelfRetrievalReorientFromHandoffLargeV3EnvCfg):
+    """Reorient V3 (rewards, V3 success range, actions, observations) with the medium gear on its own axle; hand-off states of
+    the medium carry (CarryFix model_4600)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        _gear_variant(self, "medium")
+        self.events.reset_handoff.params["states_file"] = os.environ.get("SHELF_HANDOFF_STATES", _GEAR_REC.format("medium", "handoff_train"))
+
+
+@configclass
+class UR5ShelfRetrievalReorientFromHandoffSmallV3EnvCfg(UR5ShelfRetrievalReorientFromHandoffLargeV3EnvCfg):
+    """As the medium variant with the small gear (CarryFix-Small model_6500 hand-offs)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        _gear_variant(self, "small")
+        self.events.reset_handoff.params["states_file"] = os.environ.get("SHELF_HANDOFF_STATES", _GEAR_REC.format("small", "handoff_train"))
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromBridgeMediumEnvCfg(UR5ShelfRetrievalPlaceInsertFromBridgeLargeEnvCfg):
+    """InsertFromBridge V0 (absolute arm frame, auto release, rewards) with the medium gear on its own axle; start states = the
+    medium Reorient's hand-over states."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        _gear_variant(self, "medium")
+        self.events.reset_bridge.params["states_file"] = os.environ.get("SHELF_BRIDGE_STATES", _GEAR_REC.format("medium", "switch_train"))
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromBridgeSmallEnvCfg(UR5ShelfRetrievalPlaceInsertFromBridgeLargeEnvCfg):
+    """As the medium variant with the small gear; release opening ramp 25 steps (0.5 s) from 0.63 as the small envs."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        _gear_variant(self, "small")
+        self.events.reset_bridge.params["states_file"] = os.environ.get("SHELF_BRIDGE_STATES", _GEAR_REC.format("small", "switch_train"))
+
+
+# ================= Reorient V4 (12-01, experiments/2026-12-01_reorient_v4.md) =================
+# V3 stands gears held at >= 30 deg in the hand upright (tilt p50 ~1 deg at the hand-over) but leaves them ~5 cm off the axle and
+# ~13 cm low (xy p50 50 mm, z p50 0.345 m); model_5700 then seats 16-22 % (30-60 deg) / 6-10 % (60+ deg) of them vs 27 / 20 % after the
+# scripted bridge. V4 = V3 + for those episodes only (hand-off in-hand >= 30 deg):
+#  - ro_dist_hard: the distance-to-target progress again (weight 60 = V3's ro_dist, so it counts double for hard grasps);
+#  - ro_place_hard: per step exp(-xy / 2 cm) * exp(-|z - 0.479| / 4 cm) while upright (<= 12 deg) and held; weight 5 = up to ~20 per
+#    episode if kept at the target the whole episode (success bonus 40, V3 progress terms ~10-20).
+REORIENT_V4_DIST_HARD_W = 60.0
+REORIENT_V4_PLACE_HARD_W = 5.0
+
+
+@configclass
+class UR5ShelfRetrievalReorientFromHandoffLargeV4EnvCfg(UR5ShelfRetrievalReorientFromHandoffLargeV3EnvCfg):
+    """Reorient V3 + placement rewards for hard grasps (hand-off in-hand >= 30 deg); success range, actions, observations as V3."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.rewards.ro_dist_hard = RewTerm(func=mdp.ro_progress_hard, weight=REORIENT_V4_DIST_HARD_W, params={"key": "d", "max_step": 0.01})
+        self.rewards.ro_place_hard = RewTerm(func=mdp.ro_place_hard, weight=REORIENT_V4_PLACE_HARD_W)
+
+
+# ================= InsertFromHybrid-Large (12-02, experiments/2026-12-02_hybrid_ft.md) =================
+# model_5700 fine-tune for the cuRobo hybrid: reset from the states cuRobo delivers (end of the cuRobo path + settle, recorded with
+# scripts/curobo/hybrid_pipe.py RECORD_BRIDGE on training seeds 9001-9010, held gears only). Everything else as
+# Place-InsertFromBridge-Large-V0 (observations 45, actions 6, auto release), so model_5700 loads as is.
+HYBRID_STATES_TRAIN = os.path.expanduser("~/shelf_retrieval/experiments/hybrid_ft/record/train.pt")
+HYBRID_EPISODE_S = 5.0  # time left in the 12 s pipeline after the cuRobo segment: p10 / p50 / p90 4.6 / 5.4 / 6.1 s (seed 9001)
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromHybridLargeEnvCfg(UR5ShelfRetrievalPlaceInsertFromBridgeLargeEnvCfg):
+    """Place-InsertFromBridge-Large-V0 with start states from the cuRobo hybrid (SHELF_BRIDGE_STATES overrides) and episode
+    HYBRID_EPISODE_S."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.episode_length_s = HYBRID_EPISODE_S
+        self.events.reset_bridge.params["states_file"] = os.environ.get("SHELF_BRIDGE_STATES", HYBRID_STATES_TRAIN)
+
+
+# ================= CarryNeighbors-Large (12-02, experiments/2026-12-02_neighbors.md) =================
+# model_8800 fine-tune with the medium and small gears on the shelf-1 floor (layout C of the sequential-task check,
+# experiments/2026-12-02_seq_prep.md: model_8800 moves the medium gear > 20 mm in 98 % of episodes and tips it in 40 %).
+# All three gears at their layout-C xy + U(+-1 cm), yaw U(+-15 deg). Neighbour displacement / tilt cost (mdp/neighbors.py) and
+# termination (moved > 3 cm or tipped > 30 deg, one-time penalty). The policy does not observe the neighbours (44 obs as model_8800,
+# so it loads as is); with a fixed layout it can learn where they are relative to the large gear.
+NB_COST_W = -5.0  # x (0..2 per neighbour) per second: both pushed 3 cm -> -10 / s against ~+31 / s of carry rewards
+NB_TERM_W = -30.0  # once, at the termination (the episode also loses its remaining carry rewards)
+
+
+@configclass
+class UR5ShelfRetrievalPlaceCarryNeighborsLargeEnvCfg(UR5ShelfRetrievalPlaceCarryFix3LargeEnvCfg):
+    """Place-CarryFix3-Large-V0 + medium / small gears on the floor (layout C) + neighbour cost / termination."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        import copy as _copy
+        z0 = float(self.scene.object.init_state.pos[2])
+        for name, usd, mass in (("gear_medium", MEDIUM_GEAR_CENTERED_USD, 0.012), ("gear_small", SMALL_GEAR_CENTERED_USD, 0.0049)):
+            oc = _copy.deepcopy(self.scene.object)
+            oc.prim_path = "{ENV_REGEX_NS}/" + name.replace("gear_", "Gear_")
+            oc.spawn.usd_path = os.path.abspath(usd); oc.spawn.mass_props.mass = mass
+            oc.init_state.pos = (*mdp.NB_LAYOUT_C[name], z0)
+            setattr(self.scene, name, oc)
+        self.sim.physx.gpu_collision_stack_size = 2**28
+        self.events.reset_object_position = None
+        self.events.nb_reset = EventTerm(func=mdp.nb_reset_layout, mode="reset", params={"z": z0, "jitter": 0.01, "yaw_deg": 15.0})
+        self.terminations.nb_disturbed = DoneTerm(func=mdp.nb_disturbed)
+        self.rewards.nb_push = RewTerm(func=mdp.nb_push_cost, weight=NB_COST_W)
+        self.rewards.nb_term = RewTerm(func=mdp.nb_disturb_event, weight=NB_TERM_W)
+
+
+# ================= InsertFromHybrid-Medium / -Small (12-03, experiments/2026-12-03_hybrid_gears.md) =================
+# The gear's insertion policy (Place-InsertFromBridge-<Gear>-V0 frame) fine-tuned from the states the cuRobo hybrid delivers for that
+# gear (end of the cuRobo path + settle, hybrid_pipe.py RECORD_BRIDGE, planner v2, training seeds 9001-9012 only), episode
+# HYBRID_EPISODE_S as the large variant. Default states experiments/hybrid_<gear>/record/train.pt (SHELF_BRIDGE_STATES overrides).
+_HYB_GEAR_REC = os.path.expanduser("~/shelf_retrieval/experiments/hybrid_{}/record/train.pt")
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromHybridMediumEnvCfg(UR5ShelfRetrievalPlaceInsertFromBridgeMediumEnvCfg):
+    """Place-InsertFromBridge-Medium-V0 with start states from the medium cuRobo hybrid and episode HYBRID_EPISODE_S."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.episode_length_s = HYBRID_EPISODE_S
+        self.events.reset_bridge.params["states_file"] = os.environ.get("SHELF_BRIDGE_STATES", _HYB_GEAR_REC.format("medium"))
+
+
+@configclass
+class UR5ShelfRetrievalPlaceInsertFromHybridSmallEnvCfg(UR5ShelfRetrievalPlaceInsertFromBridgeSmallEnvCfg):
+    """Place-InsertFromBridge-Small-V0 (0.5 s opening ramp) with start states from the small cuRobo hybrid, episode HYBRID_EPISODE_S."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.episode_length_s = HYBRID_EPISODE_S
+        self.events.reset_bridge.params["states_file"] = os.environ.get("SHELF_BRIDGE_STATES", _HYB_GEAR_REC.format("small"))

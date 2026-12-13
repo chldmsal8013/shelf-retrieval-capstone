@@ -1,0 +1,28 @@
+{
+ "ckpt": "/home/choi/shelf_retrieval/logs/rsl_rl/shelf_retrieval_ur5/2026-11-29_00-01-11_insert_handoff2/model_3700.pt",
+ "seed": 42,
+ "N": 256,
+ "seated": 0.0,
+ "released": 0.0,
+ "drop": 0.390625,
+ "blowup": 0.0,
+ "timeout": 99.609375,
+ "bins": {
+  "0-15": {
+   "n": 86,
+   "seated": 0.0
+  },
+  "15-30": {
+   "n": 57,
+   "seated": 0.0
+  },
+  "30-60": {
+   "n": 73,
+   "seated": 0.0
+  },
+  "60-181": {
+   "n": 40,
+   "seated": 0.0
+  }
+ }
+}

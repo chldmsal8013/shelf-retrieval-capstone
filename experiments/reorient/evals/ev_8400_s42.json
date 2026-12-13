@@ -1,0 +1,63 @@
+{
+ "policy": "logs/rsl_rl/shelf_retrieval_ur5/2026-12-01_01-48-32_reorient_v2/model_8400.pt",
+ "seed": 42,
+ "n": 256,
+ "success": 0.0,
+ "success_step_p10_50_90": null,
+ "at_success": {
+  "z": null,
+  "xy_mm": null,
+  "tilt": null,
+  "inhand": null,
+  "qd": null
+ },
+ "fail_min_tilt": [
+  0.31,
+  19.79,
+  39.21
+ ],
+ "fail_min_dist_mm": [
+  6.54,
+  15.65,
+  100.31
+ ],
+ "drop": 0.78,
+ "slip": 4.69,
+ "floor_drop": 0.0,
+ "blowup": 0.0,
+ "timeout_no_success": 94.53,
+ "slip_mm_all": [
+  0.18,
+  0.41,
+  0.74
+ ],
+ "slip_deg_all": [
+  0.04,
+  0.1,
+  0.78
+ ],
+ "slip_mm_p99": 20.11,
+ "slip_deg_p99": 23.31,
+ "bins": {
+  "0-15": {
+   "n": 86,
+   "success": 0.0,
+   "drop_slip": 8.14
+  },
+  "15-30": {
+   "n": 57,
+   "success": 0.0,
+   "drop_slip": 1.75
+  },
+  "30-60": {
+   "n": 73,
+   "success": 0.0,
+   "drop_slip": 8.22
+  },
+  "60-181": {
+   "n": 40,
+   "success": 0.0,
+   "drop_slip": 0.0
+  }
+ }
+}

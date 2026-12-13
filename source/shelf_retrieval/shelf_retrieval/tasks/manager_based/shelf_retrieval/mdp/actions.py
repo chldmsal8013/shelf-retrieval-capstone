@@ -110,6 +110,28 @@ class LatchedReleaseJointPositionAction(JointPositionAction):
                 grace & ~self._latched, torch.full_like(self._processed_actions[:, 0], self.cfg.grace_target), self._processed_actions[:, 0]
             )
 
+    def apply_actions(self):
+        super().apply_actions()
+        # refresh_contacts option of mdp.reset_held_at_pose (off by default, then env._held_refresh does not exist):
+        # this term is applied before every physics substep; before the 2nd substep after a reset the episode start
+        # state is written again
+        st = getattr(self._env, "_held_refresh", None)
+        if st is None:
+            return
+        pend = st["n"] >= 0
+        if not bool(pend.any()):
+            return
+        st["n"][pend] += 1
+        ids = torch.nonzero(st["n"] == 2)[:, 0]
+        if len(ids) > 0:
+            robot = self._env.scene[st["robot"]]
+            obj = self._env.scene[st["object"]]
+            q = st["q"][ids]
+            robot.write_joint_state_to_sim(q, torch.zeros_like(q), env_ids=ids)
+            obj.write_root_pose_to_sim(st["pose"][ids], env_ids=ids)
+            obj.write_root_velocity_to_sim(torch.zeros(len(ids), 6, device=self.device), env_ids=ids)
+            st["n"][ids] = -1
+
     def reset(self, env_ids=None) -> None:
         super().reset(env_ids)
         ids = slice(None) if env_ids is None else env_ids
@@ -158,3 +180,116 @@ class LatchedReleaseJointPositionActionCfg(JointPositionActionCfg):
     band_z_min: float = 0.326
     band_z_max: float = 0.340
     seat_z_max: float = 0.310
+
+
+class EpisodeStartRelativeJointPositionAction(JointPositionAction):
+    """11-28 (InsertFromHandoff): joint position target = the episode's start joint pose + scale * action (+ offset, normally
+    0). The start pose is env._episode_start_q (set by mdp.reset_held_from_states); without it, the joint pose at reset.
+    Action 0 holds the arm where the episode started, whatever the hand-off pose was."""
+
+    cfg: "EpisodeStartRelativeJointPositionActionCfg"
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self._start = self._asset.data.joint_pos[:, self._joint_ids].clone()
+
+    def reset(self, env_ids=None) -> None:
+        super().reset(env_ids)
+        ids = slice(None) if env_ids is None else env_ids
+        src = getattr(self._env, "_episode_start_q", None)
+        q = src if src is not None else self._asset.data.joint_pos
+        self._start[ids] = q[ids][:, self._joint_ids]
+
+    def process_actions(self, actions: torch.Tensor):
+        super().process_actions(actions)
+        self._processed_actions = self._processed_actions + self._start
+
+
+@configclass
+class EpisodeStartRelativeJointPositionActionCfg(JointPositionActionCfg):
+    class_type: type[ActionTerm] = EpisodeStartRelativeJointPositionAction
+    use_default_offset: bool = False
+
+
+class AutoReleaseGripperAction(LatchedReleaseJointPositionAction):
+    """11-29 (InsertFromHandoff V1): the gripper is taken out of the policy completely (action_dim 0, so the policy outputs
+    only the arm). Always the automatic release of LatchedReleaseJointPositionAction (auto_release forced on): held at
+    grace_target (closed) during the grace steps and until the first step after them with the gear within band_max_xy of
+    the axis, root z in [band_z_min, band_z_max] and tilt < auto_max_tilt_deg; then open_target for the rest of the episode.
+    Also keeps, for a release-quality reward, the gear state on the latch step: _just_latched (latched on this env step) and
+    _rel_state (xy m, tilt deg, linear speed m/s, angular speed rad/s)."""
+
+    cfg: "AutoReleaseGripperActionCfg"
+
+    def __init__(self, cfg, env):
+        self._no_input = False  # buffers are allocated with the joint count, then the term takes no input
+        super().__init__(cfg, env)
+        self._no_input = True
+        self._zero_in = torch.zeros(self.num_envs, self._num_joints, device=self.device)
+        self._just_latched = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self._rel_state = torch.zeros(self.num_envs, 4, device=self.device)
+
+    @property
+    def action_dim(self) -> int:
+        return 0 if getattr(self, "_no_input", False) else super().action_dim
+
+    def process_actions(self, actions: torch.Tensor):
+        obj = self._env.scene[self.cfg.object_name]
+        p = obj.data.root_pos_w - self._env.scene.env_origins
+        q = obj.data.root_quat_w
+        st = torch.stack([
+            torch.norm(p[:, :2] - self._peg, dim=1),
+            torch.rad2deg(torch.acos((1.0 - 2.0 * (q[:, 1] ** 2 + q[:, 2] ** 2)).clamp(-1.0, 1.0))),
+            torch.norm(obj.data.root_lin_vel_w, dim=1), torch.norm(obj.data.root_ang_vel_w, dim=1)], 1)
+        before = self._latched.clone()
+        super().process_actions(self._zero_in)
+        self._just_latched = self._latched & ~before
+        self._rel_state = torch.where(self._just_latched[:, None], st, self._rel_state)
+
+    def reset(self, env_ids=None) -> None:
+        super().reset(env_ids)
+        ids = slice(None) if env_ids is None else env_ids
+        self._just_latched[ids] = False
+        self._rel_state[ids] = 0.0
+
+
+@configclass
+class AutoReleaseGripperActionCfg(LatchedReleaseJointPositionActionCfg):
+    class_type: type[ActionTerm] = AutoReleaseGripperAction
+    auto_release: bool = True
+
+
+class ClampedStartShiftJointPositionAction(JointPositionAction):
+    """12-01 (InsertFromBridge-Large-V1): joint position target = offset + shift + scale * action (then the usual clip), with
+    shift = start q - clamp(start q, core_lo, core_hi), fixed per episode. The start pose is env._episode_start_q (set by
+    mdp.reset_held_from_states). Inside the core box shift = 0, i.e. exactly the absolute frame of V0 (model_5700); a start
+    pose outside it (e.g. the reorient hand-over, wrist 3 ~3 rad away) moves the frame by the part outside the box, so
+    action 0 does not swing the arm to the bridge-end configuration."""
+
+    cfg: "ClampedStartShiftJointPositionActionCfg"
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self._lo = torch.tensor(cfg.core_lo, device=self.device)
+        self._hi = torch.tensor(cfg.core_hi, device=self.device)
+        self._shift = torch.zeros(self.num_envs, self.action_dim, device=self.device)
+
+    def reset(self, env_ids=None) -> None:
+        super().reset(env_ids)
+        ids = slice(None) if env_ids is None else env_ids
+        src = getattr(self._env, "_episode_start_q", None)
+        q = (src if src is not None else self._asset.data.joint_pos)[ids][:, self._joint_ids]
+        self._shift[ids] = q - torch.minimum(torch.maximum(q, self._lo), self._hi)
+
+    def process_actions(self, actions: torch.Tensor):
+        self._raw_actions[:] = actions
+        self._processed_actions = self._raw_actions * self._scale + self._offset + self._shift
+        if self.cfg.clip is not None:
+            self._processed_actions = torch.clamp(self._processed_actions, min=self._clip[:, :, 0], max=self._clip[:, :, 1])
+
+
+@configclass
+class ClampedStartShiftJointPositionActionCfg(JointPositionActionCfg):
+    class_type: type[ActionTerm] = ClampedStartShiftJointPositionAction
+    core_lo: tuple = (-1e9,) * 6
+    core_hi: tuple = (1e9,) * 6

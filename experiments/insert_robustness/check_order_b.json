@@ -1,0 +1,71 @@
+[
+ {
+  "gear": "medium",
+  "seed": 42,
+  "ctrl": "scripted",
+  "tilt": 60.0,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.4609375,
+  "released": 0.48046875,
+  "dropped": 0.00390625,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   60.0,
+   60.0,
+   60.0
+  ],
+  "tilt_t5_p10_50_90": [
+   50.4,
+   57.6,
+   66.0
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 42,
+  "ctrl": "scripted",
+  "tilt": 0.0,
+  "noise_mm": 1.0,
+  "n": 256,
+  "success": 0.70703125,
+  "released": 0.80078125,
+  "dropped": 0.01953125,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   49.6,
+   51.4
+  ],
+  "tilt_t5_p10_50_90": [
+   3.1,
+   38.1,
+   47.9
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 42,
+  "ctrl": "scripted",
+  "tilt": 0.0,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.96875,
+  "released": 1.0,
+  "dropped": 0.0,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   0.1
+  ],
+  "tilt_t5_p10_50_90": [
+   3.0,
+   7.6,
+   12.8
+  ],
+  "held_t5": 1.0
+ }
+]

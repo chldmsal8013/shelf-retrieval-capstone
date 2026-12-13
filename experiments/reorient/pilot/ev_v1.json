@@ -1,0 +1,63 @@
+{
+ "policy": "logs/rsl_rl/shelf_retrieval_ur5/2026-11-30_20-32-25_reorient_pilot_v1/model_5979.pt",
+ "seed": 42,
+ "n": 256,
+ "success": 0.0,
+ "success_step_p10_50_90": null,
+ "at_success": {
+  "z": null,
+  "xy_mm": null,
+  "tilt": null,
+  "inhand": null,
+  "qd": null
+ },
+ "fail_min_tilt": [
+  12.14,
+  51.2,
+  70.18
+ ],
+ "fail_min_dist_mm": [
+  1.93,
+  7.89,
+  85.34
+ ],
+ "drop": 0.0,
+ "slip": 1.17,
+ "floor_drop": 0.0,
+ "blowup": 0.0,
+ "timeout_no_success": 98.83,
+ "slip_mm_all": [
+  0.11,
+  0.18,
+  0.41
+ ],
+ "slip_deg_all": [
+  0.02,
+  0.05,
+  0.25
+ ],
+ "slip_mm_p99": 8.99,
+ "slip_deg_p99": 14.58,
+ "bins": {
+  "0-15": {
+   "n": 86,
+   "success": 0.0,
+   "drop_slip": 1.16
+  },
+  "15-30": {
+   "n": 57,
+   "success": 0.0,
+   "drop_slip": 1.75
+  },
+  "30-60": {
+   "n": 73,
+   "success": 0.0,
+   "drop_slip": 1.37
+  },
+  "60-181": {
+   "n": 40,
+   "success": 0.0,
+   "drop_slip": 0.0
+  }
+ }
+}

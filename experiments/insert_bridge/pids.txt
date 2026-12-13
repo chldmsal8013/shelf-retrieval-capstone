@@ -1,0 +1,2 @@
+start_at_1900 waiter pid 2682258 (11-30)
+bridge train 2758763 monitor 2758876 started 11-30 13:54 (now, instead of 19:00)

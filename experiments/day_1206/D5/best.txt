@@ -1,0 +1,1 @@
+logs/rsl_rl/shelf_retrieval_ur5/2026-12-04_12-24-24_insert_d5_large_ro/model_8000.pt

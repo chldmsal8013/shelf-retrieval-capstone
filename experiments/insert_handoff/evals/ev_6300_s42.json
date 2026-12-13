@@ -1,0 +1,28 @@
+{
+ "ckpt": "/home/choi/shelf_retrieval/logs/rsl_rl/shelf_retrieval_ur5/2026-11-29_03-07-07_insert_handoff3/model_6300.pt",
+ "seed": 42,
+ "N": 256,
+ "seated": 8.203125,
+ "released": 15.234375,
+ "drop": 6.25,
+ "blowup": 0.0,
+ "timeout": 93.75,
+ "bins": {
+  "0-15": {
+   "n": 86,
+   "seated": 6.976744532585144
+  },
+  "15-30": {
+   "n": 57,
+   "seated": 1.7543859779834747
+  },
+  "30-60": {
+   "n": 73,
+   "seated": 17.80821979045868
+  },
+  "60-181": {
+   "n": 40,
+   "seated": 2.500000037252903
+  }
+ }
+}

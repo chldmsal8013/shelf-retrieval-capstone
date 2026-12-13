@@ -1,0 +1,152 @@
+{
+ "speed_1.0": {
+  "speed": 1.0,
+  "path_s": 1.5,
+  "grip_before": {
+   "gear_ee_mm": 14.6,
+   "inhand_deg": 1.7,
+   "tilt_deg": 0.22
+  },
+  "after": {
+   "gear_ee_mm": 14.7,
+   "inhand_deg": 1.7,
+   "tilt_deg": 2.72
+  },
+  "max_gear_ee_mm": 14.7,
+  "max_inhand_deg": 1.71,
+  "max_tilt_deg": 2.72,
+  "gear_lost_at_s": null,
+  "max_joint_track_err_rad": 0.268,
+  "min_clear_mm": {
+   "gripper": [
+    "gripper~peg_base",
+    26.4
+   ],
+   "arm": [
+    "arm~shelf2b_wall_xpos",
+    101.2
+   ],
+   "gear": [
+    "gear~peg_base",
+    42.4
+   ]
+  },
+  "touch_lt3mm": [],
+  "all_clear_mm": {
+   "gripper~shelf_floor": 224.7,
+   "gripper~shelf_ceiling": 249.4,
+   "gripper~shelf_left_wall": 105.0,
+   "gripper~shelf_right_wall": 378.8,
+   "gripper~shelf_back_wall": 437.5,
+   "gripper~shelf2_ceiling": 911.7,
+   "gripper~shelf2_back_wall": 538.2,
+   "gripper~shelf2b_floor": 71.4,
+   "gripper~shelf2b_ceiling": 364.6,
+   "gripper~shelf2b_wall_xneg": 312.1,
+   "gripper~shelf2b_wall_xpos": 69.3,
+   "gripper~shelf2b_back_wall": 260.1,
+   "gripper~peg_base": 26.4,
+   "arm~shelf_floor": 407.7,
+   "arm~shelf_ceiling": 158.9,
+   "arm~shelf_left_wall": 138.0,
+   "arm~shelf_right_wall": 347.0,
+   "arm~shelf_back_wall": 471.2,
+   "arm~shelf2_ceiling": 809.1,
+   "arm~shelf2_back_wall": 502.0,
+   "arm~shelf2b_floor": 262.5,
+   "arm~shelf2b_ceiling": 262.3,
+   "arm~shelf2b_wall_xneg": 303.5,
+   "arm~shelf2b_wall_xpos": 101.2,
+   "arm~shelf2b_back_wall": 294.2,
+   "arm~peg_base": 217.5,
+   "gear~shelf_floor": 243.3,
+   "gear~shelf_ceiling": 398.2,
+   "gear~shelf_left_wall": 144.6,
+   "gear~shelf_right_wall": 388.2,
+   "gear~shelf_back_wall": 477.8,
+   "gear~shelf2_ceiling": 1061.5,
+   "gear~shelf2_back_wall": 637.9,
+   "gear~shelf2b_floor": 87.4,
+   "gear~shelf2b_ceiling": 515.1,
+   "gear~shelf2b_wall_xneg": 317.5,
+   "gear~shelf2b_wall_xpos": 108.4,
+   "gear~shelf2b_back_wall": 298.5,
+   "gear~peg_base": 42.4
+  }
+ },
+ "speed_0.5": {
+  "speed": 0.5,
+  "path_s": 3.0,
+  "grip_before": {
+   "gear_ee_mm": 14.7,
+   "inhand_deg": 1.71,
+   "tilt_deg": 0.24
+  },
+  "after": {
+   "gear_ee_mm": 14.7,
+   "inhand_deg": 1.71,
+   "tilt_deg": 2.74
+  },
+  "max_gear_ee_mm": 14.7,
+  "max_inhand_deg": 1.72,
+  "max_tilt_deg": 2.74,
+  "gear_lost_at_s": null,
+  "max_joint_track_err_rad": 0.137,
+  "min_clear_mm": {
+   "gripper": [
+    "gripper~peg_base",
+    26.7
+   ],
+   "arm": [
+    "arm~shelf2b_wall_xpos",
+    105.4
+   ],
+   "gear": [
+    "gear~peg_base",
+    42.6
+   ]
+  },
+  "touch_lt3mm": [],
+  "all_clear_mm": {
+   "gripper~shelf_floor": 224.7,
+   "gripper~shelf_ceiling": 248.4,
+   "gripper~shelf_left_wall": 107.2,
+   "gripper~shelf_right_wall": 378.8,
+   "gripper~shelf_back_wall": 439.7,
+   "gripper~shelf2_ceiling": 909.8,
+   "gripper~shelf2_back_wall": 539.6,
+   "gripper~shelf2b_floor": 71.7,
+   "gripper~shelf2b_ceiling": 360.5,
+   "gripper~shelf2b_wall_xneg": 312.1,
+   "gripper~shelf2b_wall_xpos": 71.6,
+   "gripper~shelf2b_back_wall": 260.1,
+   "gripper~peg_base": 26.7,
+   "arm~shelf_floor": 407.7,
+   "arm~shelf_ceiling": 158.9,
+   "arm~shelf_left_wall": 141.1,
+   "arm~shelf_right_wall": 347.0,
+   "arm~shelf_back_wall": 473.1,
+   "arm~shelf2_ceiling": 807.4,
+   "arm~shelf2_back_wall": 504.2,
+   "arm~shelf2b_floor": 262.8,
+   "arm~shelf2b_ceiling": 258.3,
+   "arm~shelf2b_wall_xneg": 303.5,
+   "arm~shelf2b_wall_xpos": 105.4,
+   "arm~shelf2b_back_wall": 294.2,
+   "arm~peg_base": 217.8,
+   "gear~shelf_floor": 243.3,
+   "gear~shelf_ceiling": 396.9,
+   "gear~shelf_left_wall": 146.7,
+   "gear~shelf_right_wall": 388.2,
+   "gear~shelf_back_wall": 479.6,
+   "gear~shelf2_ceiling": 1059.7,
+   "gear~shelf2_back_wall": 638.2,
+   "gear~shelf2b_floor": 87.6,
+   "gear~shelf2b_ceiling": 511.1,
+   "gear~shelf2b_wall_xneg": 317.5,
+   "gear~shelf2b_wall_xpos": 110.9,
+   "gear~shelf2b_back_wall": 298.4,
+   "gear~peg_base": 42.6
+  }
+ }
+}

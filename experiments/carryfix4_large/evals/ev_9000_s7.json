@@ -1,0 +1,57 @@
+{
+ "ckpt": "logs/rsl_rl/shelf_retrieval_ur5/2026-11-30_18-19-36_carryfix4_large/model_9000.pt",
+ "seed": 7,
+ "n": 256,
+ "lifted": 97.66,
+ "handoff": 74.61,
+ "handoff_of_lifted": 76.4,
+ "push_mm_lifted_p10_50_90": [
+  88.2,
+  127.8,
+  404.5
+ ],
+ "push_mm_all_p10_50_90": [
+  88.3,
+  130.1,
+  431.6
+ ],
+ "push_le30mm_of_lifted": 0.4,
+ "push_le100mm_of_lifted": 19.2,
+ "inhand_lift_p10_50_90": [
+  7.9,
+  17.8,
+  61.7
+ ],
+ "inhand_lift_le15_of_lifted": 38.4,
+ "inhand_lift_bins_of_lifted": {
+  "0-15": 38.4,
+  "15-30": 35.2,
+  "30-60": 15.2,
+  "60-181": 11.2
+ },
+ "inhand_handoff_p10_50_90": [
+  6.1,
+  18.6,
+  58.2
+ ],
+ "inhand_handoff_bins_of_handoff": {
+  "0-15": 37.17,
+  "15-30": 34.03,
+  "30-60": 19.37,
+  "60-181": 9.42
+ },
+ "drop": 5.86,
+ "drop_of_lifted": 6.0,
+ "term_drop": 14.84,
+ "blowup": 0.0,
+ "lift_step_p50": [
+  14.0,
+  16.0,
+  57.4
+ ],
+ "handoff_step_p10_50_90": [
+  70.0,
+  75.0,
+  167.0
+ ]
+}

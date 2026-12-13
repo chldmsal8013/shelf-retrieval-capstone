@@ -1,0 +1,57 @@
+{
+ "ckpt": "logs/rsl_rl/shelf_retrieval_ur5/2026-11-28_16-59-28_carryfix3_large/model_8800.pt",
+ "seed": 1001,
+ "n": 256,
+ "lifted": 97.66,
+ "handoff": 82.81,
+ "handoff_of_lifted": 84.8,
+ "push_mm_lifted_p10_50_90": [
+  124.2,
+  190.0,
+  454.2
+ ],
+ "push_mm_all_p10_50_90": [
+  125.3,
+  191.4,
+  459.8
+ ],
+ "push_le30mm_of_lifted": 0.0,
+ "push_le100mm_of_lifted": 4.4,
+ "inhand_lift_p10_50_90": [
+  7.8,
+  16.5,
+  59.9
+ ],
+ "inhand_lift_le15_of_lifted": 43.2,
+ "inhand_lift_bins_of_lifted": {
+  "0-15": 43.2,
+  "15-30": 30.0,
+  "30-60": 16.8,
+  "60-181": 10.0
+ },
+ "inhand_handoff_p10_50_90": [
+  5.2,
+  20.3,
+  58.2
+ ],
+ "inhand_handoff_bins_of_handoff": {
+  "0-15": 37.74,
+  "15-30": 25.0,
+  "30-60": 27.36,
+  "60-181": 9.91
+ },
+ "drop": 10.55,
+ "drop_of_lifted": 10.8,
+ "term_drop": 13.28,
+ "blowup": 0.0,
+ "lift_step_p50": [
+  14.0,
+  16.0,
+  55.1
+ ],
+ "handoff_step_p10_50_90": [
+  71.0,
+  77.5,
+  163.0
+ ]
+}

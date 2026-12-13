@@ -1,0 +1,1 @@
+logs/rsl_rl/shelf_retrieval_ur5/2026-12-07_08-28-34_carry_upright_small/model_9000.pt logs/rsl_rl/shelf_retrieval_ur5/2026-12-02_19-26-42_reorient_small/model_14500.pt experiments/day_1207/S_grasp/e2e/rlonly_c9000 logs/rsl_rl/shelf_retrieval_ur5/2026-12-03_00-04-25_insert_small/model_9000.pt 33.28

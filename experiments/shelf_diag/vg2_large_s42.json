@@ -1,0 +1,142 @@
+{
+ "gear": "large",
+ "seed": 42,
+ "no_ceil": false,
+ "n": 256,
+ "finished": 200,
+ "alive": 256,
+ "held_after_lift": 0.78125,
+ "held_and_inhand_le15": 0.78125,
+ "knocked_before_close_gt10deg": 0.0,
+ "tilt_before_close": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "inhand_at_close": [
+  0.4,
+  0.4,
+  0.4
+ ],
+ "tilt_at_close": [
+  1.3,
+  1.3,
+  1.4
+ ],
+ "finger_at_close": [
+  0.3,
+  0.3,
+  0.3
+ ],
+ "gear_ee_mm_at_close": [
+  31.9,
+  31.9,
+  31.9
+ ],
+ "inhand_after_lift": [
+  0.4,
+  0.4,
+  0.4
+ ],
+ "floor_stop": 1.0,
+ "ik_pos_err_max_mm": 2.0,
+ "joint_limit_hits": 0,
+ "track_err_approach_deg_p50_max": [
+  2.11,
+  5.91
+ ],
+ "gear_spawn_x": [
+  727.2,
+  749.2,
+  775.3
+ ],
+ "gear_spawn_y": [
+  -78.3,
+  2.4,
+  80.6
+ ],
+ "held_end_all": 1.0,
+ "held_end_inhand_le15": 1.0,
+ "stuck_in_lift": 56,
+ "stuck_held": 56,
+ "stuck_lift_short_mm": [
+  3.7,
+  7.3,
+  10.1
+ ],
+ "stuck_spawn_x": [
+  766.8,
+  774.8,
+  778.9
+ ],
+ "stuck_spawn_y": [
+  -85.0,
+  20.6,
+  88.1
+ ],
+ "inhand_end_held": [
+  0.4,
+  0.4,
+  0.4
+ ],
+ "clear_gripper_shelf_ceiling_mm_min_p10_p50": [
+  325.6,
+  326.1,
+  326.4
+ ],
+ "touch_gripper_shelf_ceiling_envs": 0,
+ "clear_gripper_shelf_left_wall_mm_min_p10_p50": [
+  268.0,
+  287.4,
+  365.5
+ ],
+ "touch_gripper_shelf_left_wall_envs": 0,
+ "clear_gripper_shelf_right_wall_mm_min_p10_p50": [
+  268.1,
+  289.2,
+  368.0
+ ],
+ "touch_gripper_shelf_right_wall_envs": 0,
+ "clear_gripper_shelf_back_wall_mm_min_p10_p50": [
+  92.1,
+  96.7,
+  122.1
+ ],
+ "touch_gripper_shelf_back_wall_envs": 0,
+ "clear_gripper_shelf_floor_mm_min_p10_p50": [
+  0.2,
+  0.2,
+  0.2
+ ],
+ "touch_gripper_shelf_floor_envs": 256,
+ "clear_arm_shelf_ceiling_mm_min_p10_p50": [
+  220.7,
+  221.2,
+  221.5
+ ],
+ "touch_arm_shelf_ceiling_envs": 0,
+ "clear_arm_shelf_left_wall_mm_min_p10_p50": [
+  263.8,
+  277.0,
+  317.6
+ ],
+ "touch_arm_shelf_left_wall_envs": 0,
+ "clear_arm_shelf_right_wall_mm_min_p10_p50": [
+  181.2,
+  198.8,
+  267.6
+ ],
+ "touch_arm_shelf_right_wall_envs": 0,
+ "clear_arm_shelf_back_wall_mm_min_p10_p50": [
+  130.7,
+  135.2,
+  161.6
+ ],
+ "touch_arm_shelf_back_wall_envs": 0,
+ "clear_arm_shelf_floor_mm_min_p10_p50": [
+  156.3,
+  168.6,
+  186.4
+ ],
+ "touch_arm_shelf_floor_envs": 0
+}

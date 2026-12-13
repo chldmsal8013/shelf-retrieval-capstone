@@ -1,0 +1,1 @@
+logs/rsl_rl/shelf_retrieval_ur5/2026-11-27_01-35-39_carryfix_medium/model_4600.pt experiments/day_1207/J_medium/e2e/ft16500 logs/rsl_rl/shelf_retrieval_ur5/2026-12-06_21-48-10_insert_tc7_J_medium/model_16500.pt 59.69 experiments/day_1206/I/medium/e2e/ft12500 logs/rsl_rl/shelf_retrieval_ur5/2026-12-06_00-46-59_insert_tiltcomp_medium/model_12500.pt 44.61 v2

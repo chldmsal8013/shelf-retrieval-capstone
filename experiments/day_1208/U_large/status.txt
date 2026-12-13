@@ -1,0 +1,2 @@
+hybrid: not adopted (carry model_12000 5 seeds 51.64 % <= 57.34 %)
+rlonly: not adopted (carry model_9000 5 seeds 48.2 % <= 53.91 %)

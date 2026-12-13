@@ -1,0 +1,462 @@
+[
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 0,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.984375,
+  "released": 1.0,
+  "dropped": 0.0,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.0,
+   0.1
+  ],
+  "tilt_t5_p10_50_90": [
+   3.0,
+   7.6,
+   17.7
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 10,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.9921875,
+  "released": 1.0,
+  "dropped": 0.0,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   10.0,
+   10.0,
+   10.0
+  ],
+  "tilt_t5_p10_50_90": [
+   3.7,
+   12.3,
+   19.7
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 20,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.9921875,
+  "released": 1.0,
+  "dropped": 0.0,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   20.0,
+   20.0,
+   20.0
+  ],
+  "tilt_t5_p10_50_90": [
+   9.2,
+   19.2,
+   27.1
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 30,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.99609375,
+  "released": 1.0,
+  "dropped": 0.0,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   30.0,
+   30.0,
+   30.0
+  ],
+  "tilt_t5_p10_50_90": [
+   18.9,
+   27.7,
+   37.0
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 45,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 1.0,
+  "released": 1.0,
+  "dropped": 0.0,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   45.0,
+   45.0,
+   45.0
+  ],
+  "tilt_t5_p10_50_90": [
+   33.7,
+   42.5,
+   51.9
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 60,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.4375,
+  "released": 0.484375,
+  "dropped": 0.00390625,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   60.0,
+   60.0,
+   60.0
+  ],
+  "tilt_t5_p10_50_90": [
+   48.6,
+   57.6,
+   66.7
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 0.0,
+  "noise_mm": 1,
+  "n": 256,
+  "success": 0.69921875,
+  "released": 0.7578125,
+  "dropped": 0.01171875,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   48.2,
+   51.5
+  ],
+  "tilt_t5_p10_50_90": [
+   3.1,
+   37.9,
+   47.2
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 0.0,
+  "noise_mm": 2,
+  "n": 256,
+  "success": 0.94921875,
+  "released": 1.0,
+  "dropped": 0.01171875,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   0.1
+  ],
+  "tilt_t5_p10_50_90": [
+   3.0,
+   7.6,
+   17.8
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 0.0,
+  "noise_mm": 3,
+  "n": 256,
+  "success": 0.88671875,
+  "released": 1.0,
+  "dropped": 0.01171875,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   0.1
+  ],
+  "tilt_t5_p10_50_90": [
+   3.0,
+   7.6,
+   17.7
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 0.0,
+  "noise_mm": 5,
+  "n": 256,
+  "success": 0.15625,
+  "released": 0.84375,
+  "dropped": 0.125,
+  "blowup": 0.01953125,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   0.1
+  ],
+  "tilt_t5_p10_50_90": [
+   3.0,
+   7.6,
+   17.7
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 0,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.92578125,
+  "released": 0.9140625,
+  "dropped": 0.00390625,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   0.1
+  ],
+  "tilt_t5_p10_50_90": [
+   2.4,
+   5.9,
+   12.5
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 10,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.75,
+  "released": 0.3203125,
+  "dropped": 0.0234375,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   10.0,
+   10.0,
+   10.0
+  ],
+  "tilt_t5_p10_50_90": [
+   7.7,
+   11.8,
+   16.0
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 20,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.45703125,
+  "released": 0.27734375,
+  "dropped": 0.0546875,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   20.0,
+   20.0,
+   20.1
+  ],
+  "tilt_t5_p10_50_90": [
+   17.4,
+   20.9,
+   24.8
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 30,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.4765625,
+  "released": 0.5078125,
+  "dropped": 0.046875,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   30.0,
+   30.0,
+   30.0
+  ],
+  "tilt_t5_p10_50_90": [
+   27.0,
+   30.0,
+   35.0
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 45,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.29296875,
+  "released": 0.32421875,
+  "dropped": 0.0390625,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   45.0,
+   45.0,
+   50.0
+  ],
+  "tilt_t5_p10_50_90": [
+   41.7,
+   45.1,
+   50.2
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 60,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.00390625,
+  "released": 0.00390625,
+  "dropped": 0.1328125,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   56.9,
+   60.0,
+   60.0
+  ],
+  "tilt_t5_p10_50_90": [
+   55.9,
+   58.6,
+   63.0
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 0.0,
+  "noise_mm": 1,
+  "n": 256,
+  "success": 0.51171875,
+  "released": 0.4609375,
+  "dropped": 0.00390625,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   51.3
+  ],
+  "tilt_t5_p10_50_90": [
+   2.9,
+   12.4,
+   54.6
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 0.0,
+  "noise_mm": 2,
+  "n": 256,
+  "success": 0.65625,
+  "released": 0.56640625,
+  "dropped": 0.00390625,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   48.6
+  ],
+  "tilt_t5_p10_50_90": [
+   2.5,
+   8.8,
+   51.3
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 0.0,
+  "noise_mm": 3,
+  "n": 256,
+  "success": 0.54296875,
+  "released": 0.625,
+  "dropped": 0.015625,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   39.1
+  ],
+  "tilt_t5_p10_50_90": [
+   2.5,
+   6.3,
+   41.8
+  ],
+  "held_t5": 1.0
+ },
+ {
+  "gear": "medium",
+  "seed": 7,
+  "ctrl": "rl",
+  "tilt": 0.0,
+  "noise_mm": 5,
+  "n": 256,
+  "success": 0.12109375,
+  "released": 0.34375,
+  "dropped": 0.0390625,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   0.0,
+   0.1,
+   9.5
+  ],
+  "tilt_t5_p10_50_90": [
+   2.5,
+   6.3,
+   15.6
+  ],
+  "held_t5": 1.0
+ }
+]

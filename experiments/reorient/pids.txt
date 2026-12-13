@@ -1,0 +1,11 @@
+waiters: start_ro / post_cf4 queued 20:48
+post_ro waiter 3075586
+reorient train 3163877 monitor 3163996 init v1 started 11-30 23:23
+11-30 run reorient_v0 stopped 12-01 00:21 at it ~6330 by hand (0% success, closest tilt drifting 52.8 -> 56.5 deg; see doc); post_ro waiter 3075586 killed
+reorient train 3201370 monitor 3201482 init v1 started 12-01 00:22
+post_ro_v1 waiter 3201546 (waits for monitor 3201482)
+12-01 01:48 V1 run stopped by hand at it ~7050 (closest tilt plateau ~25-34 deg, gear 9 cm low, 0 % success); post_ro_v1 waiter 3201546 killed
+reorient train 3252267 monitor 3252377 init v1 started 12-01 01:48
+post_ro_v2 waiter 3252449 (waits for monitor 3252377)
+auto_v3 waiter 3306848 (V2 monitor 3252377 -> V3 if 0 %, then e2e_v2)
+reorient train 3358109 monitor 3358221 init v1 started 12-01 04:20

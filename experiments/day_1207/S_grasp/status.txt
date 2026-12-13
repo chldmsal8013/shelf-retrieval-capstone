@@ -1,0 +1,3 @@
+hybrid: adopted carry model_9000, 5 seeds 43.52 % > 31.72 %
+rlonly: adopted carry model_9000, 5 seeds 33.28 % > 29.3 %
+(평가는 사용자 요청으로 15:30 이후까지 끝까지 진행)

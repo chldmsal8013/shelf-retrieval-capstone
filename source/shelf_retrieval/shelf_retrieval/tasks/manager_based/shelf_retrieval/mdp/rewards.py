@@ -1108,3 +1108,103 @@ def place_approach_speed(
     on_floor = obj.data.root_pos_w[:, 2] < floor_z
     held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
     return torch.where(near & on_floor & ~held, (st["v"] - v_free).clamp(min=0.0), torch.zeros_like(st["v"]))
+
+
+# ================= CarryFix2 grasp terms (11-28, notes experiments/2026-11-28_carryfix2_large.md) =================
+# Shelf diagnosis (experiments/2026-11-27_shelf_diag.md): the CarryFix policies push the gear ~30 cm into the shelf-1 left
+# wall / back corner before grasping (75-89 % of lifted grasps), which gives tilted grasps; gears that never touched a wall
+# seat 74-84 % vs 16-46 %. A scripted top-down grasp is free everywhere in the spawn range (>= 22 cm to the ceiling).
+
+
+def place_gear_wall_contact(
+    env: ManagerBasedRLEnv,
+    radius: float,
+    margin: float = 0.005,
+    wall_y: float = 0.405,
+    back_x: float = 0.95,
+    x_open: float = 0.55,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+) -> torch.Tensor:
+    """0..1 per step: how far the gear (as a disc of `radius` around its root, env frame) reaches into the last `margin`
+    before a shelf-1 wall (inner faces y = +-wall_y, back x = back_x), 1 = touching or pressed into it. Only inside
+    shelf 1 (x > x_open). Use with a negative weight."""
+    p = env.scene[object_cfg.name].data.root_pos_w - env.scene.env_origins
+    gap = torch.stack([wall_y - p[:, 1], p[:, 1] + wall_y, back_x - p[:, 0]], 1).min(1).values - radius
+    return torch.where(p[:, 0] > x_open, (1.0 - gap / margin).clamp(0.0, 1.0), torch.zeros_like(gap))
+
+
+def place_vertical_approach(
+    env: ManagerBasedRLEnv,
+    finger_cfg: SceneEntityCfg,
+    radius: float = 0.08,
+    floor_z: float = 0.23,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+    ee_frame_cfg: SceneEntityCfg = SceneEntityCfg("ee_frame"),
+) -> torch.Tensor:
+    """|cos| of the angle between the gripper approach axis and the world vertical (1 = pointing straight down), while
+    the EE point is above the gear and within `radius` (xy) of it, the gear is still on the floor (root z < floor_z) and
+    not held; else 0. Rewards a top-down approach before the grasp. Positive weight."""
+    ee = env.scene[ee_frame_cfg.name].data.target_pos_w[:, 0, :]
+    q = env.scene[ee_frame_cfg.name].data.target_quat_w[:, 0, :]
+    w, x, y, z = q.unbind(-1)
+    az = 1 - 2 * (x * x + y * y)  # world z component of the gripper approach (body z) axis
+    g = env.scene[object_cfg.name].data.root_pos_w
+    near = (torch.norm((ee - g)[:, :2], dim=1) < radius) & (ee[:, 2] > g[:, 2])
+    on_floor = g[:, 2] < floor_z
+    held = _gear_grasped(env, finger_cfg, object_cfg, ee_frame_cfg)
+    return torch.where(near & on_floor & ~held, az.abs(), torch.zeros_like(az))
+
+
+def place_ceiling_lip_contact(
+    env: ManagerBasedRLEnv,
+    body_names: list[str],
+    ceil_z: float = 0.85,
+    band: float = 0.06,
+    x_open: float = 0.55,
+    x_lip: float = 0.06,
+    half_width: float = 0.415,
+    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+) -> torch.Tensor:
+    """0..1 per step: how high any of the listed gripper bodies or the gear root comes into the `band` below the shelf-1
+    ceiling (underside ceil_z) near its front lip (x within x_lip of the opening x_open, either side, |y| < half_width).
+    Body origins sit a few cm inside the link meshes, so band 6 cm ~ mesh contact (diagnosis: lip hits at x 0.56,
+    z 0.85, 35 % of medium episodes). Use with a negative weight."""
+    robot = env.scene[robot_cfg.name]
+    if not hasattr(env, "_lip_body_ids"):
+        env._lip_body_ids = [robot.body_names.index(n) for n in body_names]
+    O = env.scene.env_origins
+    P = torch.cat([robot.data.body_pos_w[:, env._lip_body_ids] - O[:, None], (env.scene[object_cfg.name].data.root_pos_w - O)[:, None]], 1)
+    zone = ((P[..., 0] - x_open).abs() < x_lip) & (P[..., 1].abs() < half_width)
+    depth = ((P[..., 2] - (ceil_z - band)) / band).clamp(0.0, 1.0)
+    return torch.where(zone, depth, torch.zeros_like(depth)).max(1).values
+
+
+def place_gear_upright_progress(
+    env: ManagerBasedRLEnv,
+    progress: float | None = 1.0,
+    object_cfg: SceneEntityCfg = SceneEntityCfg("object"),
+) -> torch.Tensor:
+    """11-28 (InsertFromHandoff): progress form (gamma `progress`) of phi = 1 - tilt / 180 deg, tilt = gear axis vs world z.
+    Hand-off gears start at 57-120 deg (p10-p90), where the near-axle terms' upright factor (1 - tilt / 60)^2 is 0, so
+    nothing else pays for turning the gear upright. Positive weight; a full turn from 100 deg to 0 gives 0.56 x weight."""
+    q = env.scene[object_cfg.name].data.root_quat_w
+    tilt = torch.rad2deg(torch.acos((1 - 2 * (q[:, 1] ** 2 + q[:, 2] ** 2)).clamp(-1, 1)))
+    return _progress(env, "place_gear_upright", 1.0 - tilt / 180.0, progress)
+
+
+def place_release_quality(
+    env: ManagerBasedRLEnv,
+    action_name: str = "gripper_action",
+    xy_scale: float = 0.004,
+    tilt_scale_deg: float = 10.0,
+    speed_scale: float = 0.1,
+) -> torch.Tensor:
+    """11-29 (InsertFromHandoff V1): one-shot reward on the env step the automatic release latches (AutoReleaseGripperAction),
+    by how well the gear is placed at that moment: (1 - xy / xy_scale)+ * (1 - tilt / tilt_scale)+ * exp(-speed / speed_scale).
+    1 for a gear centred, upright and at rest; 0 at the edge of the release window (4 mm / 10 deg). Positive only, so it
+    never makes releasing worse than not releasing."""
+    term = env.action_manager.get_term(action_name)
+    s = term._rel_state
+    qv = (1.0 - s[:, 0] / xy_scale).clamp(0.0, 1.0) * (1.0 - s[:, 1] / tilt_scale_deg).clamp(0.0, 1.0) * torch.exp(-s[:, 2] / speed_scale)
+    return term._just_latched.float() * qv

@@ -1,0 +1,28 @@
+{
+ "ckpt": "/home/choi/shelf_retrieval/logs/rsl_rl/shelf_retrieval_ur5/2026-11-29_00-01-11_insert_handoff2/model_4800.pt",
+ "seed": 42,
+ "N": 256,
+ "seated": 7.8125,
+ "released": 12.109375,
+ "drop": 4.296875,
+ "blowup": 0.0,
+ "timeout": 95.703125,
+ "bins": {
+  "0-15": {
+   "n": 86,
+   "seated": 11.627906560897827
+  },
+  "15-30": {
+   "n": 57,
+   "seated": 3.5087719559669495
+  },
+  "30-60": {
+   "n": 73,
+   "seated": 10.958904027938843
+  },
+  "60-181": {
+   "n": 40,
+   "seated": 0.0
+  }
+ }
+}

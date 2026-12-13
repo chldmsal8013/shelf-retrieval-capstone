@@ -1,0 +1,2 @@
+hybrid 12000
+rlonly 9000

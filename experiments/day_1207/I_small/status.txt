@@ -1,0 +1,1 @@
+not adopted: model_11000 5 seeds 27.42 % <= current 29.3 %

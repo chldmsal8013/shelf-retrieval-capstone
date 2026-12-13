@@ -1,0 +1,106 @@
+{
+ "gear": "small",
+ "seed": 42,
+ "no_ceil": true,
+ "n": 256,
+ "finished": 200,
+ "alive": 256,
+ "held_after_lift": 0.78125,
+ "held_and_inhand_le15": 0.78125,
+ "knocked_before_close_gt10deg": 0.0,
+ "tilt_before_close": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "inhand_at_close": [
+  0.5,
+  1.1,
+  4.1
+ ],
+ "tilt_at_close": [
+  0.6,
+  1.2,
+  5.1
+ ],
+ "finger_at_close": [
+  0.6,
+  0.6,
+  0.6
+ ],
+ "gear_ee_mm_at_close": [
+  36.5,
+  38.1,
+  38.7
+ ],
+ "inhand_after_lift": [
+  0.2,
+  3.1,
+  4.9
+ ],
+ "floor_stop": 1.0,
+ "ik_pos_err_max_mm": 2.0,
+ "joint_limit_hits": 0,
+ "track_err_approach_deg_p50_max": [
+  2.11,
+  5.91
+ ],
+ "gear_spawn_x": [
+  727.2,
+  749.2,
+  775.3
+ ],
+ "gear_spawn_y": [
+  -78.3,
+  2.4,
+  80.6
+ ],
+ "clear_gripper_shelf_left_wall_mm_min_p10_p50": [
+  268.2,
+  287.6,
+  365.7
+ ],
+ "touch_gripper_shelf_left_wall_envs": 0,
+ "clear_gripper_shelf_right_wall_mm_min_p10_p50": [
+  268.1,
+  289.3,
+  368.0
+ ],
+ "touch_gripper_shelf_right_wall_envs": 0,
+ "clear_gripper_shelf_back_wall_mm_min_p10_p50": [
+  92.1,
+  96.7,
+  122.1
+ ],
+ "touch_gripper_shelf_back_wall_envs": 0,
+ "clear_gripper_shelf_floor_mm_min_p10_p50": [
+  -0.1,
+  0.1,
+  0.1
+ ],
+ "touch_gripper_shelf_floor_envs": 256,
+ "clear_arm_shelf_left_wall_mm_min_p10_p50": [
+  264.1,
+  277.1,
+  317.7
+ ],
+ "touch_arm_shelf_left_wall_envs": 0,
+ "clear_arm_shelf_right_wall_mm_min_p10_p50": [
+  181.2,
+  198.8,
+  267.6
+ ],
+ "touch_arm_shelf_right_wall_envs": 0,
+ "clear_arm_shelf_back_wall_mm_min_p10_p50": [
+  131.0,
+  135.5,
+  161.7
+ ],
+ "touch_arm_shelf_back_wall_envs": 0,
+ "clear_arm_shelf_floor_mm_min_p10_p50": [
+  156.5,
+  168.7,
+  186.4
+ ],
+ "touch_arm_shelf_floor_envs": 0
+}

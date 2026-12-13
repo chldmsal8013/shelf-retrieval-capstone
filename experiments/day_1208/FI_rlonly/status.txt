@@ -1,0 +1,1 @@
+not adopted: insertion model_11000 5 seeds 43.05 % <= 45.78 % (확인용 1001/2002 41.02 % vs 44.53 %)

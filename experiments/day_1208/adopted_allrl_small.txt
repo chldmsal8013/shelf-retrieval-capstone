@@ -1,0 +1,1 @@
+experiments/day_1208/R_small/e2e/r18800 logs/rsl_rl/shelf_retrieval_ur5/2026-12-03_00-04-25_insert_small/model_9000.pt 45.78

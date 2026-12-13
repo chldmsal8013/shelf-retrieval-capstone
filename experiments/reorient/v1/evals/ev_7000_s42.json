@@ -1,0 +1,63 @@
+{
+ "policy": "/home/choi/shelf_retrieval/logs/rsl_rl/shelf_retrieval_ur5/2026-12-01_00-22-13_reorient_v1/model_7000.pt",
+ "seed": 42,
+ "n": 256,
+ "success": 0.0,
+ "success_step_p10_50_90": null,
+ "at_success": {
+  "z": null,
+  "xy_mm": null,
+  "tilt": null,
+  "inhand": null,
+  "qd": null
+ },
+ "fail_min_tilt": [
+  0.3,
+  25.53,
+  48.83
+ ],
+ "fail_min_dist_mm": [
+  13.16,
+  29.75,
+  98.46
+ ],
+ "drop": 0.0,
+ "slip": 5.86,
+ "floor_drop": 0.0,
+ "blowup": 0.0,
+ "timeout_no_success": 94.14,
+ "slip_mm_all": [
+  0.16,
+  0.26,
+  1.4
+ ],
+ "slip_deg_all": [
+  0.03,
+  0.09,
+  3.05
+ ],
+ "slip_mm_p99": 15.47,
+ "slip_deg_p99": 21.21,
+ "bins": {
+  "0-15": {
+   "n": 86,
+   "success": 0.0,
+   "drop_slip": 10.47
+  },
+  "15-30": {
+   "n": 57,
+   "success": 0.0,
+   "drop_slip": 5.26
+  },
+  "30-60": {
+   "n": 73,
+   "success": 0.0,
+   "drop_slip": 4.11
+  },
+  "60-181": {
+   "n": 40,
+   "success": 0.0,
+   "drop_slip": 0.0
+  }
+ }
+}

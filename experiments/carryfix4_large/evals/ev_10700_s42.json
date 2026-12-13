@@ -1,0 +1,57 @@
+{
+ "ckpt": "/home/choi/shelf_retrieval/logs/rsl_rl/shelf_retrieval_ur5/2026-11-30_18-19-36_carryfix4_large/model_10700.pt",
+ "seed": 42,
+ "n": 256,
+ "lifted": 78.52,
+ "handoff": 40.23,
+ "handoff_of_lifted": 51.24,
+ "push_mm_lifted_p10_50_90": [
+  57.9,
+  91.6,
+  410.2
+ ],
+ "push_mm_all_p10_50_90": [
+  60.6,
+  106.1,
+  432.6
+ ],
+ "push_le30mm_of_lifted": 0.0,
+ "push_le100mm_of_lifted": 58.71,
+ "inhand_lift_p10_50_90": [
+  3.4,
+  10.5,
+  57.4
+ ],
+ "inhand_lift_le15_of_lifted": 61.19,
+ "inhand_lift_bins_of_lifted": {
+  "0-15": 61.19,
+  "15-30": 16.92,
+  "30-60": 12.94,
+  "60-181": 8.96
+ },
+ "inhand_handoff_p10_50_90": [
+  2.6,
+  8.6,
+  29.9
+ ],
+ "inhand_handoff_bins_of_handoff": {
+  "0-15": 72.82,
+  "15-30": 16.5,
+  "30-60": 8.74,
+  "60-181": 1.94
+ },
+ "drop": 8.2,
+ "drop_of_lifted": 10.45,
+ "term_drop": 14.06,
+ "blowup": 0.39,
+ "lift_step_p50": [
+  13.0,
+  14.0,
+  101.0
+ ],
+ "handoff_step_p10_50_90": [
+  58.0,
+  61.0,
+  142.8
+ ]
+}

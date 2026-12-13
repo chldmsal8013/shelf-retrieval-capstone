@@ -1,0 +1,57 @@
+{
+ "ckpt": "logs/rsl_rl/shelf_retrieval_ur5/2026-11-30_18-19-36_carryfix4_large/model_10300.pt",
+ "seed": 7,
+ "n": 256,
+ "lifted": 94.14,
+ "handoff": 61.72,
+ "handoff_of_lifted": 65.15,
+ "push_mm_lifted_p10_50_90": [
+  73.3,
+  118.9,
+  431.2
+ ],
+ "push_mm_all_p10_50_90": [
+  73.6,
+  125.1,
+  434.9
+ ],
+ "push_le30mm_of_lifted": 0.0,
+ "push_le100mm_of_lifted": 35.68,
+ "inhand_lift_p10_50_90": [
+  3.0,
+  12.1,
+  65.9
+ ],
+ "inhand_lift_le15_of_lifted": 57.26,
+ "inhand_lift_bins_of_lifted": {
+  "0-15": 57.26,
+  "15-30": 11.62,
+  "30-60": 17.84,
+  "60-181": 13.28
+ },
+ "inhand_handoff_p10_50_90": [
+  2.6,
+  9.5,
+  39.8
+ ],
+ "inhand_handoff_bins_of_handoff": {
+  "0-15": 71.52,
+  "15-30": 10.76,
+  "30-60": 10.76,
+  "60-181": 6.96
+ },
+ "drop": 8.2,
+ "drop_of_lifted": 8.71,
+ "term_drop": 25.0,
+ "blowup": 0.39,
+ "lift_step_p50": [
+  14.0,
+  15.0,
+  75.0
+ ],
+ "handoff_step_p10_50_90": [
+  60.0,
+  65.0,
+  122.8
+ ]
+}

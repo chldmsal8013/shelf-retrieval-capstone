@@ -1,0 +1,25 @@
+[
+ {
+  "gear": "large",
+  "seed": 7,
+  "ctrl": "scripted",
+  "tilt": 60.0,
+  "noise_mm": 0.0,
+  "n": 256,
+  "success": 0.484375,
+  "released": 0.484375,
+  "dropped": 0.0,
+  "blowup": 0.0,
+  "inhand_t5_p10_50_90": [
+   60.0,
+   60.0,
+   60.1
+  ],
+  "tilt_t5_p10_50_90": [
+   49.0,
+   57.4,
+   66.2
+  ],
+  "held_t5": 1.0
+ }
+]

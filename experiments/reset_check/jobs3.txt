@@ -1,0 +1,12 @@
+carryfix_medium Isaac-ShelfRetrieval-Place-CarryFix-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-27_01-35-39_carryfix_medium/model_4600.pt 7
+carryfix_large Isaac-ShelfRetrieval-Place-CarryFix-Large-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_21-31-57_carryfix_large/model_5700.pt 7
+carryfix_small Isaac-ShelfRetrieval-Place-CarryFix-Small-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-27_10-26-51_carryfix_small/model_6500.pt 7
+ins_large Isaac-ShelfRetrieval-Place-LowStart-Large-3Axle-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_00-50-51_place_large3ax_scratch/model_3200.pt 7
+ins_small Isaac-ShelfRetrieval-Place-LowStart-Small-3Axle-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_18-11-10_place_small3ax_scratch/model_200.pt 7
+carryfix_medium Isaac-ShelfRetrieval-Place-CarryFix-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-27_01-35-39_carryfix_medium/model_4600.pt 123
+carryfix_large Isaac-ShelfRetrieval-Place-CarryFix-Large-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_21-31-57_carryfix_large/model_5700.pt 123
+carryfix_small Isaac-ShelfRetrieval-Place-CarryFix-Small-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-27_10-26-51_carryfix_small/model_6500.pt 123
+ins_large Isaac-ShelfRetrieval-Place-LowStart-Large-3Axle-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_00-50-51_place_large3ax_scratch/model_3200.pt 123
+ins_small Isaac-ShelfRetrieval-Place-LowStart-Small-3Axle-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_18-11-10_place_small3ax_scratch/model_200.pt 123
+early_ins_large Isaac-ShelfRetrieval-Place-LowStart-Large-3Axle-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_00-50-51_place_large3ax_scratch/model_500.pt 42 --stochastic
+early_ins_small Isaac-ShelfRetrieval-Place-LowStart-Small-3Axle-V0 logs/rsl_rl/shelf_retrieval_ur5/2026-11-26_18-11-10_place_small3ax_scratch/model_50.pt 42 --stochastic

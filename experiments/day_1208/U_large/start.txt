@@ -1,0 +1,1 @@
+logs/rsl_rl/shelf_retrieval_ur5/2026-11-28_16-59-28_carryfix3_large/model_8800.pt experiments/day_1206/E_large/e2e/ft12500 logs/rsl_rl/shelf_retrieval_ur5/2026-12-04_02-58-33_insert_e_E_large/model_12500.pt 57.34 experiments/day_1206/H/e2e/ft12000 logs/rsl_rl/shelf_retrieval_ur5/2026-12-05_15-33-19_insert_tiltcomp_large/model_12000.pt 53.91 v1f
