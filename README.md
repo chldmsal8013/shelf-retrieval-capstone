@@ -1,18 +1,50 @@
-# Template for Isaac Lab Projects
+# Shelf gear retrieval with a UR5: all-RL vs cuRobo + RL hybrid
 
-## Overview
+A UR5 with a Robotiq 2F-85 gripper takes a gear (large, medium or small) out of a shelf, carries it and inserts it onto an axle
+(Isaac Lab, 256 parallel envs). Two ways of doing it are compared:
 
-This project/repository serves as a template for building projects or extensions based on Isaac Lab.
-It allows you to develop in an isolated environment, outside of the core Isaac Lab repository.
+- **all-RL**: grasp/carry RL → Reorient RL (move and turn the gear upright) → insertion RL
+- **cuRobo + RL hybrid**: grasp/carry RL → move and upright with the cuRobo motion planner → insertion RL
 
-**Key Features:**
+## Videos: same start scene, both methods succeed (left all-RL, right hybrid)
 
-- `Isolation` Work outside the core Isaac Lab repository, ensuring that your development efforts remain self-contained.
-- `Flexibility` This template is set up to allow your code to be run as an extension in Omniverse.
+**Medium gear**: all-RL is faster but much rougher; the hybrid moves smoothly and drops the gear far less often.
 
-**Keywords:** extension, template, isaaclab
+![medium gear, all-RL vs hybrid](docs/media/medium_allrl_vs_hybrid.gif)
 
-## Installation
+<details>
+<summary>Large and small gear</summary>
+
+**Large gear**
+
+![large gear, all-RL vs hybrid](docs/media/large_allrl_vs_hybrid.gif)
+
+**Small gear**
+
+![small gear, all-RL vs hybrid](docs/media/small_allrl_vs_hybrid.gif)
+
+</details>
+
+The on-screen labels are in Korean (전체 RL = all-RL, 삽입 = insertion, 성공 = success). Full-quality mp4 files, with and without
+labels, are in [`final_videos/final_1207/`](final_videos/final_1207/README.md).
+
+## Results (success rate, 5 seeds × 256 envs)
+
+| gear | all-RL | cuRobo + RL hybrid |
+|---|---|---|
+| large | 53.9 % | 57.3 % |
+| medium | 44.6 % | **64.8 %** |
+| small | 53.4 % | 53.4 % |
+
+- The hybrid helps most where carrying is the bottleneck (medium): fewer drops and arm jerk in the move/upright segment tens of times
+  lower.
+- For small, the bottleneck is how straight the gear is held; grasping it upright and refitting the next stage raised both methods.
+- Reports: [`experiments/2026-12-09_final_comparison.md`](experiments/2026-12-09_final_comparison.md) and the later dated reports in
+  [`experiments/`](experiments/) (2026-12-11 small refits, 2026-12-14 hybrid hand-off fix for medium).
+
+## Project setup (Isaac Lab extension template)
+
+### Installation
 
 - Install Isaac Lab by following the [installation guide](https://isaac-sim.github.io/IsaacLab/main/source/setup/installation/index.html).
   We recommend using the conda or uv installation as it simplifies calling Python scripts from the terminal.
@@ -89,7 +121,7 @@ To enable your extension, follow these steps:
     - Find your extension under the `Third Party` category.
     - Toggle it to enable your extension.
 
-## Code formatting
+### Code formatting
 
 We have a pre-commit template to automatically format your code.
 To install pre-commit:
@@ -104,7 +136,7 @@ Then you can run pre-commit with:
 pre-commit run --all-files
 ```
 
-## Troubleshooting
+### Troubleshooting
 
 ### Pylance Missing Indexing of Extensions
 
