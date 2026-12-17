@@ -1,0 +1,1 @@
+model_15500: 5 seeds 44.22 % vs current 44.61 % (not higher); 확인용 1001/2002 42.19 %

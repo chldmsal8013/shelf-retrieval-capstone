@@ -1,0 +1,1 @@
+logs/rsl_rl/shelf_retrieval_ur5/2026-12-16_21-56-04_insert_medium_fric1/model_19000.pt 54.84 54.69
